@@ -1,0 +1,6 @@
+{
+  "name": "Cablenet Manager",
+  "description": "Cable TV and Internet Broadband customer billing, payment collection, and operations management system.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

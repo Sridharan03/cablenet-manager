@@ -1,0 +1,216 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+}
+
+/* Lightweight GPU-composited animations for Login & Auth Shell */
+@keyframes cablenet-bg-pan {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes cablenet-orb-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translate3d(42px, 28px, 0) scale(1.08);
+    opacity: 0.56;
+  }
+}
+
+@keyframes cablenet-orb-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: translate3d(-36px, -24px, 0) scale(1.1);
+    opacity: 0.48;
+  }
+}
+
+@keyframes cablenet-line-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -120;
+  }
+}
+
+@keyframes cablenet-node-glow {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes cablenet-card-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cablenet-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cablenet-modal-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cablenet-toast-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cablenet-auth-gradient {
+  background: linear-gradient(125deg, #050b1a 0%, #091836 42%, #0a213d 72%, #061326 100%);
+  background-size: 200% 200%;
+  animation: cablenet-bg-pan 18s ease-in-out infinite;
+}
+
+.cablenet-orb-blue {
+  animation: cablenet-orb-a 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.cablenet-orb-emerald {
+  animation: cablenet-orb-b 20s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.cablenet-net-line {
+  stroke-dasharray: 6 10;
+  animation: cablenet-line-flow 12s linear infinite;
+}
+
+.cablenet-net-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cablenet-node-glow 5s ease-in-out infinite;
+}
+
+.cablenet-card-enter {
+  animation: cablenet-card-enter 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cablenet-page-enter {
+  animation: cablenet-page-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cablenet-modal-enter {
+  animation: cablenet-modal-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cablenet-toast-enter {
+  animation: cablenet-toast-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cablenet-auth-gradient,
+  .cablenet-orb-blue,
+  .cablenet-orb-emerald,
+  .cablenet-net-line,
+  .cablenet-net-node,
+  .cablenet-card-enter,
+  .cablenet-page-enter,
+  .cablenet-modal-enter,
+  .cablenet-toast-enter {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Custom subtle scrollbars for wide operational tables */
+.table-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.table-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+.table-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
