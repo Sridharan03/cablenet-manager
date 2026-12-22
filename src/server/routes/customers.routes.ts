@@ -461,6 +461,7 @@ router.get('/dashboard', requireAuth, async (req: AuthedRequest, res) => {
       prisma.payment.count({
         where: {
           approvalStatus: ApprovalStatus.PENDING_APPROVAL,
+          handoverId: { not: null },
           customer: customerWhere,
         },
       }),

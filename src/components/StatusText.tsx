@@ -84,6 +84,7 @@ export function ReminderLabelView({ tag }: { tag: ReminderTag }) {
 export function ApprovalStatusLabelView({
   status,
   context = 'PAYMENT',
+  notSubmitted = false,
 }: {
   status:
     | 'PENDING_APPROVAL'
@@ -95,6 +96,7 @@ export function ApprovalStatusLabelView({
     | 'PENDING'
     | 'ACCEPTED';
   context?: 'PAYMENT' | 'HANDOVER';
+  notSubmitted?: boolean;
 }) {
   if (status === 'APPROVED' || status === 'ACCEPTED') {
     return (
@@ -121,6 +123,14 @@ export function ApprovalStatusLabelView({
     );
   }
   if (status === 'PENDING_APPROVAL' || status === 'PENDING') {
+    if (status === 'PENDING_APPROVAL' && notSubmitted) {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 whitespace-nowrap">
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+          Not Sent Yet
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 whitespace-nowrap">
         <Clock className="w-3.5 h-3.5 shrink-0" />

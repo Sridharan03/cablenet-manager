@@ -226,8 +226,12 @@ export function WorkerHomeView({
     pendingSummary?.totalPendingCustomers ?? summary?.totalPendingCustomers;
 
   const awaitingSubmissions = summary?.pendingHandoversCount ?? 0;
-  const awaitingPayments = summary?.paymentsAwaitingApproval ?? 0;
-  const totalAwaitingItems = awaitingPayments + awaitingSubmissions;
+  const unsubmittedTodayCount = payments.filter(
+    (p) =>
+      p.paymentDate === todayDate &&
+      !p.handoverId &&
+      (p.approvalStatus === 'PENDING_APPROVAL' || p.approvalStatus === 'CORRECTION_REQUESTED'),
+  ).length;
 
   return (
     <div className="space-y-6 w-full">
@@ -423,11 +427,17 @@ export function WorkerHomeView({
               </span>
             </div>
             <p className="text-2xl font-display font-bold text-amber-700 mt-1.5 font-mono tabular-nums">
-              {!summary ? '—' : totalAwaitingItems.toLocaleString('en-IN')}
+              {!summary ? '—' : awaitingSubmissions.toLocaleString('en-IN')}
             </p>
             {summary && (
               <p className="text-xs text-slate-600 mt-1 font-mono tabular-nums">
-                {awaitingPayments} payments · {awaitingSubmissions} daily submissions
+                {awaitingSubmissions}{' '}
+                {awaitingSubmissions === 1
+                  ? 'daily collection submitted'
+                  : 'daily collections submitted'}
+                {unsubmittedTodayCount > 0
+                  ? ` · ${unsubmittedTodayCount} not sent yet`
+                  : ''}
               </p>
             )}
           </div>
@@ -995,7 +1005,10 @@ export function WorkerHomeView({
                   · {p.method === 'UPI' && p.upiRecipient ? `UPI (${p.upiRecipient === 'BALAJI' ? 'Balaji' : 'Nitheesh'})` : p.method} · {formatDateTimeIST(p.createdAt)}
                 </p>
                 <div className="mt-1">
-                  <ApprovalStatusLabelView status={p.approvalStatus} />
+                  <ApprovalStatusLabelView
+                    status={p.approvalStatus}
+                    notSubmitted={p.approvalStatus === 'PENDING_APPROVAL' && !p.handoverId}
+                  />
                 </div>
               </div>
               <div className="text-right shrink-0">

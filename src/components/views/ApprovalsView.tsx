@@ -459,7 +459,10 @@ export function ApprovalsView({
                       <p className="font-mono text-base font-bold text-slate-900 tabular-nums">
                         {formatINR(p.totalAmount)}
                       </p>
-                      <ApprovalStatusLabelView status={p.approvalStatus} />
+                      <ApprovalStatusLabelView
+                        status={p.approvalStatus}
+                        notSubmitted={p.approvalStatus === 'PENDING_APPROVAL' && !p.handoverId}
+                      />
                     </div>
                   </div>
 
@@ -552,7 +555,10 @@ export function ApprovalsView({
                         {formatINR(p.totalAmount)}
                       </td>
                       <td className="py-2.5 px-3.5 whitespace-nowrap">
-                        <ApprovalStatusLabelView status={p.approvalStatus} />
+                        <ApprovalStatusLabelView
+                          status={p.approvalStatus}
+                          notSubmitted={p.approvalStatus === 'PENDING_APPROVAL' && !p.handoverId}
+                        />
                       </td>
                       <td className="py-2.5 px-3.5 whitespace-nowrap text-xs text-slate-600">
                         {p.handoverId ? 'Submitted in Batch' : "Worker's Draft List"}

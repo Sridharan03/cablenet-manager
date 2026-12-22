@@ -12,6 +12,7 @@ import {
   Send,
   Smartphone,
   Tv,
+  Undo2,
   Wifi,
   WifiOff,
   X,
@@ -27,7 +28,11 @@ import {
   formatTimeIST,
   getTodayISTClient,
 } from '../../lib/format.ts';
-import { enqueueOfflinePayment, generateIdempotencyKey } from '../../lib/offline-queue.ts';
+import {
+  enqueueOfflinePayment,
+  generateIdempotencyKey,
+  removeOfflinePayment,
+} from '../../lib/offline-queue.ts';
 import type {
   AuthUser,
   CustomerRecord,
@@ -59,6 +64,8 @@ interface WorkerCollectPaymentViewProps {
 
 interface SubmissionReceipt {
   mode: 'ONLINE' | 'OFFLINE';
+  paymentId?: string;
+  idempotencyKey?: string;
   receiptNumber: string;
   customerName: string;
   customerCode: string;
@@ -118,6 +125,7 @@ export function WorkerCollectPaymentView({
   const [batchSubmittedMsg, setBatchSubmittedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastAdded, setLastAdded] = useState<SubmissionReceipt | null>(null);
+  const [undoingLast, setUndoingLast] = useState(false);
 
   const unsubmittedBatch = useMemo(() => {
     const rows = payments.filter(
@@ -368,6 +376,7 @@ export function WorkerCollectPaymentView({
       onQueuedOffline(nextQueue);
       setLastAdded({
         mode: 'OFFLINE',
+        idempotencyKey: payload.idempotencyKey,
         receiptNumber: 'QUEUED OFFLINE',
         customerName: capturedCustomer.name,
         customerCode: capturedCustomer.customerCode,
@@ -402,6 +411,7 @@ export function WorkerCollectPaymentView({
       });
       setLastAdded({
         mode: 'ONLINE',
+        paymentId: res.payment?.id,
         receiptNumber: res.payment?.receiptNumber || 'ADDED',
         customerName: capturedCustomer.name,
         customerCode: capturedCustomer.customerCode,
@@ -430,6 +440,38 @@ export function WorkerCollectPaymentView({
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleUndoLastAdded = async () => {
+    if (!lastAdded || undoingLast) return;
+    if (lastAdded.mode === 'OFFLINE' && lastAdded.idempotencyKey) {
+      const nextQueue = removeOfflinePayment(user.id, lastAdded.idempotencyKey);
+      onQueuedOffline(nextQueue);
+      showToast({
+        title: 'Offline entry undone',
+        description: `Removed ${lastAdded.customerName} (${formatINR(lastAdded.totalAmount)}).`,
+        variant: 'info',
+      });
+      setLastAdded(null);
+      return;
+    }
+    if (!lastAdded.paymentId) return;
+    setUndoingLast(true);
+    setError(null);
+    try {
+      await apiRequest(`/api/payments/${lastAdded.paymentId}`, { method: 'DELETE' });
+      showToast({
+        title: 'Entry undone',
+        description: `Removed ${lastAdded.customerName} (${formatINR(lastAdded.totalAmount)}) from Today's Collection.`,
+        variant: 'info',
+      });
+      setLastAdded(null);
+      await onSavedOnline();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to undo this entry.');
+    } finally {
+      setUndoingLast(false);
     }
   };
 
@@ -540,6 +582,21 @@ export function WorkerCollectPaymentView({
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back to All Customers
               </button>
+              {(lastAdded.paymentId || lastAdded.idempotencyKey) && (
+                <button
+                  type="button"
+                  disabled={undoingLast}
+                  onClick={handleUndoLastAdded}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-300 bg-white text-rose-700 text-xs font-semibold hover:bg-rose-50 disabled:opacity-50"
+                >
+                  {undoingLast ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Undo2 className="w-3.5 h-3.5" />
+                  )}
+                  Undo Wrong Entry
+                </button>
+              )}
               {lastAddedWa && (
                 <a
                   href={lastAddedWa.url}

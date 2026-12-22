@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  Pencil,
   Phone,
   Trash2,
   Tv,
+  Undo2,
   User,
   Users,
   Wallet,
@@ -64,6 +66,7 @@ export function buildHandoverFromTodayCollection(
       totalAmount: c.totalPaymentAmount,
       paymentDate: c.paymentDate,
       approvalStatus: c.approvalStatus,
+      handoverId: c.handoverId ?? null,
       createdAt: c.createdAt,
     });
   }
@@ -91,6 +94,7 @@ export function buildHandoverFromTodayCollection(
         totalAmount: i.totalPaymentAmount,
         paymentDate: i.paymentDate,
         approvalStatus: i.approvalStatus,
+        handoverId: i.handoverId ?? null,
         createdAt: i.createdAt,
       });
     }
@@ -198,6 +202,8 @@ export function buildHandoverFromPayments(
       totalAmount: p.totalAmount,
       paymentDate: p.paymentDate,
       approvalStatus: p.approvalStatus,
+      handoverId: p.handoverId ?? null,
+      notes: p.notes ?? null,
       createdAt: p.createdAt,
     })),
   };
@@ -256,6 +262,9 @@ interface DailyCollectionApprovalCardProps {
   onApprove?: (handover: DailyHandoverRecord) => void;
   onReject?: (handover: DailyHandoverRecord) => void;
   onDelete?: (handover: DailyHandoverRecord) => void;
+  onEditPayment?: (payment: NonNullable<DailyHandoverRecord['payments']>[number]) => void;
+  onUndoPayment?: (payment: NonNullable<DailyHandoverRecord['payments']>[number]) => void;
+  busyPaymentId?: string | null;
 }
 
 export function DailyCollectionApprovalCard({
@@ -273,7 +282,14 @@ export function DailyCollectionApprovalCard({
   onApprove,
   onReject,
   onDelete,
+  onEditPayment,
+  onUndoPayment,
+  busyPaymentId = null,
 }: DailyCollectionApprovalCardProps) {
+  const showRowActions = Boolean(onEditPayment || onUndoPayment);
+  const canModifyPayment = (p: NonNullable<DailyHandoverRecord['payments']>[number]) =>
+    !p.handoverId &&
+    (p.approvalStatus === 'PENDING_APPROVAL' || p.approvalStatus === 'CORRECTION_REQUESTED');
   const batchPayments = handover.payments ?? [];
   const cableList = batchPayments.filter((p) => p.cableAmount > 0);
   const internetList = batchPayments.filter((p) => p.internetAmount > 0);
@@ -506,6 +522,38 @@ export function DailyCollectionApprovalCard({
                                 {formatTimeIST(p.createdAt)}
                               </p>
                             )}
+                            {showRowActions && canModifyPayment(p) && (
+                              <div className="mt-1.5 inline-flex items-center gap-1 justify-end">
+                                {onEditPayment && (
+                                  <button
+                                    type="button"
+                                    disabled={busyPaymentId === p.paymentId}
+                                    onClick={() => onEditPayment(p)}
+                                    title="Edit customer or amount"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold disabled:opacity-50"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    Edit
+                                  </button>
+                                )}
+                                {onUndoPayment && (
+                                  <button
+                                    type="button"
+                                    disabled={busyPaymentId === p.paymentId}
+                                    onClick={() => onUndoPayment(p)}
+                                    title="Undo / remove this entry"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold disabled:opacity-50"
+                                  >
+                                    {busyPaymentId === p.paymentId ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Undo2 className="w-3 h-3" />
+                                    )}
+                                    Undo
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -594,6 +642,38 @@ export function DailyCollectionApprovalCard({
                               <p className="text-[11px] text-slate-400 mt-0.5">
                                 {formatTimeIST(p.createdAt)}
                               </p>
+                            )}
+                            {showRowActions && canModifyPayment(p) && (
+                              <div className="mt-1.5 inline-flex items-center gap-1 justify-end">
+                                {onEditPayment && (
+                                  <button
+                                    type="button"
+                                    disabled={busyPaymentId === p.paymentId}
+                                    onClick={() => onEditPayment(p)}
+                                    title="Edit customer or amount"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-semibold disabled:opacity-50"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    Edit
+                                  </button>
+                                )}
+                                {onUndoPayment && (
+                                  <button
+                                    type="button"
+                                    disabled={busyPaymentId === p.paymentId}
+                                    onClick={() => onUndoPayment(p)}
+                                    title="Undo / remove this entry"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold disabled:opacity-50"
+                                  >
+                                    {busyPaymentId === p.paymentId ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Undo2 className="w-3 h-3" />
+                                    )}
+                                    Undo
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </td>
                         </tr>

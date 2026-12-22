@@ -519,6 +519,287 @@ router.post('/:id/request-correction', requireAuth, async (req: AuthedRequest, r
   }
 });
 
+const updatePaymentSchema = z.object({
+  customerId: z.string().min(1, 'Customer is required'),
+  method: z.enum(['CASH', 'UPI']),
+  serviceSelection: z.enum(['CABLE', 'INTERNET', 'BOTH']),
+  cableAmount: z.number().min(0),
+  internetAmount: z.number().min(0),
+  totalAmount: z.number().positive('Payment amount must be greater than ₹0'),
+  upiReference: z.string().trim().max(80).optional().nullable(),
+  upiRecipient: z.enum(['BALAJI', 'NITHEESH']).optional().nullable(),
+  notes: z.string().trim().max(400).optional().nullable(),
+});
+
+// Edit an UNSUBMITTED payment entry directly (no Owner approval required)
+router.patch('/:id', requireAuth, async (req: AuthedRequest, res) => {
+  const parsed = updatePaymentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payment details.' });
+    return;
+  }
+
+  const paymentId = String(req.params.id);
+  const d = parsed.data;
+  const cableAmt = d.serviceSelection === 'INTERNET' ? 0 : roundMoney(d.cableAmount);
+  const internetAmt = d.serviceSelection === 'CABLE' ? 0 : roundMoney(d.internetAmount);
+  const totalAmt = roundMoney(d.totalAmount);
+
+  if (Math.abs(roundMoney(cableAmt + internetAmt) - totalAmt) > 0.01) {
+    res.status(400).json({
+      error: 'Cable TV allocation + Internet Broadband allocation must equal the total payment amount.',
+    });
+    return;
+  }
+  if (d.serviceSelection === 'CABLE' && cableAmt <= 0) {
+    res.status(400).json({ error: 'Cable TV amount must be greater than zero.' });
+    return;
+  }
+  if (d.serviceSelection === 'INTERNET' && internetAmt <= 0) {
+    res.status(400).json({ error: 'Internet amount must be greater than zero.' });
+    return;
+  }
+  if (d.serviceSelection === 'BOTH' && (cableAmt <= 0 || internetAmt <= 0)) {
+    res.status(400).json({
+      error: 'Both Cable TV and Internet Broadband amounts must be greater than zero when paying for Both.',
+    });
+    return;
+  }
+  if (d.method === 'UPI' && !d.upiRecipient) {
+    res.status(400).json({ error: 'Please select whose UPI received this payment (Balaji or Nitheesh).' });
+    return;
+  }
+
+  try {
+    const prisma = getPrisma();
+    await ensureAdditiveSchema(prisma);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.payment.findUnique({
+        where: { id: paymentId },
+        include: {
+          customer: { select: { name: true, customerCode: true } },
+          allocations: { select: { id: true }, take: 1 },
+        },
+      });
+      if (!existing) throw new Error('NOT_FOUND');
+      if (req.authUser!.role === UserRole.WORKER && existing.enteredById !== req.authUser!.id) {
+        throw new Error('FORBIDDEN');
+      }
+      if (existing.handoverId) {
+        throw new Error('ALREADY_SUBMITTED');
+      }
+      if (
+        existing.approvalStatus !== ApprovalStatus.PENDING_APPROVAL &&
+        existing.approvalStatus !== ApprovalStatus.CORRECTION_REQUESTED
+      ) {
+        throw new Error('LOCKED_STATUS');
+      }
+      if (existing.allocations.length > 0) {
+        throw new Error('ALREADY_ALLOCATED');
+      }
+
+      const nextCustomer = await tx.customer.findUnique({
+        where: { id: d.customerId },
+        include: { cableSubscription: true, internetSubscription: true },
+      });
+      if (!nextCustomer) throw new Error('CUSTOMER_NOT_FOUND');
+      if (cableAmt > 0 && !nextCustomer.cableSubscription) throw new Error('NO_CABLE_SUB');
+      if (internetAmt > 0 && !nextCustomer.internetSubscription) throw new Error('NO_INTERNET_SUB');
+
+      const saved = await tx.payment.update({
+        where: { id: existing.id },
+        data: {
+          customerId: nextCustomer.id,
+          method: d.method as PaymentMethod,
+          serviceSelection: d.serviceSelection as ServiceSelection,
+          cableAmount: cableAmt,
+          internetAmount: internetAmt,
+          totalAmount: totalAmt,
+          upiReference: d.method === 'UPI' ? d.upiReference?.trim() || null : null,
+          upiRecipient: d.method === 'UPI' ? d.upiRecipient || null : null,
+          notes: d.notes?.trim() || null,
+        },
+      });
+
+      const dateStr = formatDateIST(existing.paymentDate);
+      await syncDailyCollectionSummary(tx, dateStr);
+
+      await tx.auditLog.create({
+        data: {
+          actorId: req.authUser!.id,
+          action: 'PAYMENT_EDITED_BEFORE_SUBMIT',
+          entityType: 'Payment',
+          entityId: existing.id,
+          summary: `${req.authUser!.name} edited unsubmitted entry ${existing.receiptNumber}: ${existing.customer.name} (₹${toNum(existing.totalAmount)}) → ${nextCustomer.name} (₹${totalAmt}, ${d.method}).`,
+          details: {
+            receiptNumber: existing.receiptNumber,
+            previousCustomerName: existing.customer.name,
+            previousAmount: toNum(existing.totalAmount),
+            previousMethod: existing.method,
+            nextCustomerName: nextCustomer.name,
+            nextAmount: totalAmt,
+            nextMethod: d.method,
+            nextServiceSelection: d.serviceSelection,
+          },
+        },
+      });
+
+      return saved;
+    });
+
+    res.json({
+      payment: {
+        ...updated,
+        totalAmount: toNum(updated.totalAmount),
+        cableAmount: toNum(updated.cableAmount),
+        internetAmount: toNum(updated.internetAmount),
+        paymentDate: formatDateIST(updated.paymentDate),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.message === 'NOT_FOUND') {
+        res.status(404).json({ error: 'Payment entry not found.' });
+        return;
+      }
+      if (err.message === 'FORBIDDEN') {
+        res.status(403).json({ error: 'You can only edit your own unsubmitted entries.' });
+        return;
+      }
+      if (err.message === 'ALREADY_SUBMITTED') {
+        res.status(400).json({
+          error: 'This entry is already submitted in a Daily Collection Approval batch and cannot be edited.',
+        });
+        return;
+      }
+      if (err.message === 'LOCKED_STATUS' || err.message === 'ALREADY_ALLOCATED') {
+        res.status(400).json({
+          error: 'Only unsubmitted draft entries can be edited directly without Owner approval.',
+        });
+        return;
+      }
+      if (err.message === 'CUSTOMER_NOT_FOUND') {
+        res.status(404).json({ error: 'Selected customer not found.' });
+        return;
+      }
+      if (err.message === 'NO_CABLE_SUB') {
+        res.status(400).json({ error: 'This customer does not have a Cable TV subscription.' });
+        return;
+      }
+      if (err.message === 'NO_INTERNET_SUB') {
+        res.status(400).json({ error: 'This customer does not have an Internet Broadband subscription.' });
+        return;
+      }
+    }
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
+// Undo / delete an UNSUBMITTED payment entry directly (no Owner approval required)
+router.delete('/:id', requireAuth, async (req: AuthedRequest, res) => {
+  const paymentId = String(req.params.id);
+
+  try {
+    const prisma = getPrisma();
+    await ensureAdditiveSchema(prisma);
+
+    const removed = await prisma.$transaction(async (tx) => {
+      const existing = await tx.payment.findUnique({
+        where: { id: paymentId },
+        include: {
+          customer: { select: { name: true, customerCode: true } },
+          allocations: { select: { id: true }, take: 1 },
+        },
+      });
+      if (!existing) throw new Error('NOT_FOUND');
+      if (req.authUser!.role === UserRole.WORKER && existing.enteredById !== req.authUser!.id) {
+        throw new Error('FORBIDDEN');
+      }
+      if (existing.handoverId) {
+        throw new Error('ALREADY_SUBMITTED');
+      }
+      if (
+        existing.approvalStatus !== ApprovalStatus.PENDING_APPROVAL &&
+        existing.approvalStatus !== ApprovalStatus.CORRECTION_REQUESTED
+      ) {
+        throw new Error('LOCKED_STATUS');
+      }
+      if (existing.allocations.length > 0) {
+        throw new Error('ALREADY_ALLOCATED');
+      }
+
+      const deleted = await tx.payment.deleteMany({
+        where: {
+          id: existing.id,
+          handoverId: null,
+          approvalStatus: {
+            in: [ApprovalStatus.PENDING_APPROVAL, ApprovalStatus.CORRECTION_REQUESTED],
+          },
+        },
+      });
+      if (deleted.count === 0) {
+        throw new Error('ALREADY_SUBMITTED');
+      }
+
+      const dateStr = formatDateIST(existing.paymentDate);
+      await syncDailyCollectionSummary(tx, dateStr);
+
+      await tx.auditLog.create({
+        data: {
+          actorId: req.authUser!.id,
+          action: 'PAYMENT_UNDONE_BEFORE_SUBMIT',
+          entityType: 'Payment',
+          entityId: existing.id,
+          summary: `${req.authUser!.name} undid unsubmitted entry ${existing.receiptNumber} (${existing.customer.name}, ₹${toNum(existing.totalAmount)}, ${existing.method}) from Today's Collection.`,
+          details: {
+            receiptNumber: existing.receiptNumber,
+            customerCode: existing.customer.customerCode,
+            customerName: existing.customer.name,
+            totalAmount: toNum(existing.totalAmount),
+            method: existing.method,
+            paymentDate: dateStr,
+          },
+        },
+      });
+
+      return {
+        receiptNumber: existing.receiptNumber,
+        customerName: existing.customer.name,
+        totalAmount: toNum(existing.totalAmount),
+      };
+    });
+
+    res.json({ ok: true, removed });
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.message === 'NOT_FOUND') {
+        res.status(404).json({ error: 'Payment entry not found.' });
+        return;
+      }
+      if (err.message === 'FORBIDDEN') {
+        res.status(403).json({ error: 'You can only undo your own unsubmitted entries.' });
+        return;
+      }
+      if (err.message === 'ALREADY_SUBMITTED') {
+        res.status(400).json({
+          error: 'This entry is already submitted in a Daily Collection Approval batch. Delete the sent approval batch first if needed.',
+        });
+        return;
+      }
+      if (err.message === 'LOCKED_STATUS' || err.message === 'ALREADY_ALLOCATED') {
+        res.status(400).json({
+          error: 'Only unsubmitted draft entries can be undone directly without Owner approval.',
+        });
+        return;
+      }
+    }
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
 // Daily Collection Handovers (Consolidated Daily Collection Approval Batches)
 router.get('/handovers', requireAuth, async (req: AuthedRequest, res) => {
   try {

@@ -9,6 +9,7 @@ import {
   IndianRupee,
   Loader2,
   MessageCircle,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -16,6 +17,7 @@ import {
   Smartphone,
   Trash2,
   Tv,
+  Undo2,
   Wifi,
   WifiOff,
   X,
@@ -29,7 +31,11 @@ import {
   formatTimeIST,
   getTodayISTClient,
 } from '../../lib/format.ts';
-import { enqueueOfflinePayment, generateIdempotencyKey } from '../../lib/offline-queue.ts';
+import {
+  enqueueOfflinePayment,
+  generateIdempotencyKey,
+  removeOfflinePayment,
+} from '../../lib/offline-queue.ts';
 import type {
   AuthUser,
   CustomerRecord,
@@ -146,11 +152,24 @@ export function WorkerTodayCollectionView({
   const [addingEntry, setAddingEntry] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [lastAdded, setLastAdded] = useState<{
+    paymentId?: string;
+    idempotencyKey?: string;
+    customerId: string;
     name: string;
     code: string;
     amount: number;
     methodText: string;
     offline: boolean;
+  } | null>(null);
+  const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
+  const [editingReceipt, setEditingReceipt] = useState<string | null>(null);
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
+  const [confirmUndoTarget, setConfirmUndoTarget] = useState<{
+    paymentId: string;
+    customerName: string;
+    customerCode: string;
+    amount: number;
+    methodText: string;
   } | null>(null);
 
   // Final submission state
@@ -223,6 +242,22 @@ export function WorkerTodayCollectionView({
 
   const selectCustomer = (c: CustomerRecord) => {
     setSelectedId(c.id);
+    if (editingPaymentId) {
+      // Keep current amounts/method if switching a wrongly selected customer, unless new customer lacks the selected service
+      let nextSel = serviceSelection;
+      if (nextSel === 'BOTH' && (!c.cable || !c.internet)) {
+        nextSel = c.cable ? 'CABLE' : 'INTERNET';
+      } else if (nextSel === 'CABLE' && !c.cable) {
+        nextSel = 'INTERNET';
+      } else if (nextSel === 'INTERNET' && !c.internet) {
+        nextSel = 'CABLE';
+      }
+      setServiceSelection(nextSel);
+      if (nextSel === 'INTERNET') setCableAmount('0');
+      if (nextSel === 'CABLE') setInternetAmount('0');
+      setEntryError(null);
+      return;
+    }
     const sel = defaultSelectionForCustomer(c);
     setServiceSelection(sel);
 
@@ -243,20 +278,97 @@ export function WorkerTodayCollectionView({
     setEntryError(null);
   };
 
-  const clearSelectedCustomer = () => {
+  const clearSelectedCustomer = (keepEditing = false) => {
     setSelectedId('');
     setSearch('');
-    setCableAmount('');
-    setInternetAmount('');
-    setMethod('CASH');
-    setUpiRecipient(null);
-    setUpiReference('');
-    setNotes('');
+    if (!keepEditing) {
+      setEditingPaymentId(null);
+      setEditingReceipt(null);
+      setCableAmount('');
+      setInternetAmount('');
+      setMethod('CASH');
+      setUpiRecipient(null);
+      setUpiReference('');
+      setNotes('');
+    }
     setEntryError(null);
     setIdempotencyKey(generateIdempotencyKey('tcol'));
     setTimeout(() => {
       searchInputRef.current?.focus();
     }, 50);
+  };
+
+  const startEditPayment = (
+    p: {
+      paymentId: string;
+      receiptNumber?: string;
+      customerId: string;
+      serviceSelection: 'CABLE' | 'INTERNET' | 'BOTH';
+      cableAmount: number;
+      internetAmount: number;
+      method: 'CASH' | 'UPI';
+      upiRecipient?: UpiRecipient | null;
+      upiReference?: string | null;
+      notes?: string | null;
+    },
+  ) => {
+    setEditingPaymentId(p.paymentId);
+    setEditingReceipt(p.receiptNumber || null);
+    setSelectedId(p.customerId);
+    setServiceSelection(p.serviceSelection);
+    setCableAmount(p.cableAmount > 0 ? String(p.cableAmount) : '0');
+    setInternetAmount(p.internetAmount > 0 ? String(p.internetAmount) : '0');
+    setMethod(p.method);
+    setUpiRecipient(p.method === 'UPI' ? (p.upiRecipient ?? null) : null);
+    setUpiReference(p.upiReference || '');
+    setNotes(p.notes || '');
+    setEntryError(null);
+    setSubmittedBanner(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUndoPaymentDirect = async (paymentId: string, customerName: string, amount: number) => {
+    if (!isOnline) {
+      setEntryError('Connect to internet to undo a saved entry.');
+      return;
+    }
+    setBusyPaymentId(paymentId);
+    setEntryError(null);
+    try {
+      await apiRequest(`/api/payments/${paymentId}`, { method: 'DELETE' });
+      if (editingPaymentId === paymentId) {
+        clearSelectedCustomer(false);
+      }
+      if (lastAdded?.paymentId === paymentId) {
+        setLastAdded(null);
+      }
+      setConfirmUndoTarget(null);
+      showToast({
+        title: 'Entry undone',
+        description: `Removed ${customerName} (${formatINR(amount)}) from Today's Collection.`,
+        variant: 'info',
+      });
+      await onSavedOnline();
+      await loadSummary();
+    } catch (err) {
+      setConfirmUndoTarget(null);
+      setEntryError(err instanceof Error ? err.message : 'Unable to undo this entry.');
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
+
+  const handleRemoveOfflineItem = (key: string, customerName: string) => {
+    const nextQueue = removeOfflinePayment(user.id, key);
+    onQueuedOffline(nextQueue);
+    if (lastAdded?.idempotencyKey === key) {
+      setLastAdded(null);
+    }
+    showToast({
+      title: 'Offline entry removed',
+      description: `Removed ${customerName} from offline queue.`,
+      variant: 'info',
+    });
   };
 
   const handleServiceSelect = (next: 'CABLE' | 'INTERNET' | 'BOTH') => {
@@ -358,6 +470,8 @@ export function WorkerTodayCollectionView({
       });
       onQueuedOffline(nextQueue);
       setLastAdded({
+        idempotencyKey: payload.idempotencyKey,
+        customerId: selectedCustomer.id,
         name: selectedCustomer.name,
         code: selectedCustomer.customerCode,
         amount: totalAmount,
@@ -372,6 +486,53 @@ export function WorkerTodayCollectionView({
       clearSelectedCustomer();
     };
 
+    if (editingPaymentId) {
+      if (!isOnline) {
+        setEntryError('Connect to internet to save changes to a recorded entry.');
+        setAddingEntry(false);
+        return;
+      }
+      try {
+        await apiRequest(`/api/payments/${editingPaymentId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            customerId: selectedCustomer.id,
+            method,
+            serviceSelection,
+            cableAmount: parsedCable,
+            internetAmount: parsedInternet,
+            totalAmount,
+            upiReference: method === 'UPI' ? upiReference.trim() || null : null,
+            upiRecipient: method === 'UPI' ? upiRecipient : null,
+            notes: notes.trim() || null,
+          }),
+        });
+        const savedId = editingPaymentId;
+        setLastAdded({
+          paymentId: savedId,
+          customerId: selectedCustomer.id,
+          name: selectedCustomer.name,
+          code: selectedCustomer.customerCode,
+          amount: totalAmount,
+          methodText,
+          offline: false,
+        });
+        showToast({
+          title: 'Entry updated',
+          description: `Updated ${selectedCustomer.name} · ${formatINR(totalAmount)} (${methodText}).`,
+          variant: 'success',
+        });
+        clearSelectedCustomer(false);
+        await onSavedOnline();
+        await loadSummary();
+      } catch (err) {
+        setEntryError(err instanceof Error ? err.message : 'Could not update this entry.');
+      } finally {
+        setAddingEntry(false);
+      }
+      return;
+    }
+
     if (!isOnline) {
       queueOffline();
       setAddingEntry(false);
@@ -379,11 +540,13 @@ export function WorkerTodayCollectionView({
     }
 
     try {
-      await apiRequest<{ payment: PaymentRecord }>('/api/payments', {
+      const res = await apiRequest<{ payment: PaymentRecord }>('/api/payments', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
       setLastAdded({
+        paymentId: res.payment?.id,
+        customerId: selectedCustomer.id,
         name: selectedCustomer.name,
         code: selectedCustomer.customerCode,
         amount: totalAmount,
@@ -608,36 +771,61 @@ export function WorkerTodayCollectionView({
         onSubmit={handleAddEntry}
         className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden"
       >
-        <div className="px-4 sm:px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div
+          className={`px-4 sm:px-5 py-3.5 border-b flex items-center justify-between gap-2 ${
+            editingPaymentId
+              ? 'bg-blue-50 border-blue-200'
+              : 'bg-slate-50/70 border-slate-200'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-[#091836] text-white flex items-center justify-center">
-              <Plus className="w-4 h-4" />
+            <span
+              className={`w-7 h-7 rounded-lg text-white flex items-center justify-center ${
+                editingPaymentId ? 'bg-blue-600' : 'bg-[#091836]'
+              }`}
+            >
+              {editingPaymentId ? <Pencil className="w-3.5 h-3.5" /> : <Plus className="w-4 h-4" />}
             </span>
             <div>
               <h3 className="text-sm font-display font-bold text-slate-900">
-                Add Collection Entry (#{(summaryData?.paymentCount ?? 0) + offlineForDate.length + 1})
+                {editingPaymentId
+                  ? `Editing Entry${editingReceipt ? ` (${editingReceipt})` : ''}`
+                  : `Add Collection Entry (#${(summaryData?.paymentCount ?? 0) + offlineForDate.length + 1})`}
               </h3>
-              <p className="text-[11px] text-slate-500">
-                Pick a customer, enter Cash or UPI (Balaji / Nitheesh), and add one by one
+              <p className="text-[11px] text-slate-600">
+                {editingPaymentId
+                  ? 'Fix customer, service, amount, or Cash/UPI — no Owner permission needed'
+                  : 'Pick a customer, enter Cash or UPI (Balaji / Nitheesh), and add one by one'}
               </p>
             </div>
           </div>
 
-          {selectedCustomer && (
-            <button
-              type="button"
-              onClick={clearSelectedCustomer}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100"
-            >
-              <X className="w-3.5 h-3.5" />
-              Change
-            </button>
-          )}
+          <div className="flex items-center gap-1.5">
+            {selectedCustomer && (
+              <button
+                type="button"
+                onClick={() => clearSelectedCustomer(Boolean(editingPaymentId))}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100"
+              >
+                <X className="w-3.5 h-3.5" />
+                {editingPaymentId ? 'Change Customer' : 'Change'}
+              </button>
+            )}
+            {editingPaymentId && (
+              <button
+                type="button"
+                onClick={() => clearSelectedCustomer(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50"
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
-          {lastAdded && !selectedCustomer && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-2">
+          {lastAdded && !selectedCustomer && !editingPaymentId && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="truncate">
@@ -646,14 +834,75 @@ export function WorkerTodayCollectionView({
                   {lastAdded.offline ? ' (Offline queued)' : ''}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setLastAdded(null)}
-                className="text-emerald-700 hover:text-emerald-900 shrink-0"
-                aria-label="Dismiss added notice"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {lastAdded.offline && lastAdded.idempotencyKey ? (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveOfflineItem(lastAdded.idempotencyKey!, lastAdded.name)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-semibold hover:bg-rose-50"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    Undo
+                  </button>
+                ) : (
+                  lastAdded.paymentId && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyPaymentId === lastAdded.paymentId}
+                        onClick={() => {
+                          const found = payments.find((row) => row.id === lastAdded.paymentId);
+                          if (found) {
+                            startEditPayment({
+                              paymentId: found.id,
+                              receiptNumber: found.receiptNumber,
+                              customerId: found.customerId,
+                              serviceSelection: found.serviceSelection,
+                              cableAmount: found.cableAmount,
+                              internetAmount: found.internetAmount,
+                              method: found.method,
+                              upiRecipient: found.upiRecipient,
+                              upiReference: found.upiReference,
+                              notes: found.notes,
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 font-semibold hover:bg-blue-50 disabled:opacity-50"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyPaymentId === lastAdded.paymentId}
+                        onClick={() =>
+                          handleUndoPaymentDirect(
+                            lastAdded.paymentId!,
+                            lastAdded.name,
+                            lastAdded.amount,
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-semibold hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        {busyPaymentId === lastAdded.paymentId ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Undo2 className="w-3.5 h-3.5" />
+                        )}
+                        Undo
+                      </button>
+                    </>
+                  )
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLastAdded(null)}
+                  className="text-emerald-700 hover:text-emerald-900 p-1"
+                  aria-label="Dismiss added notice"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -985,18 +1234,28 @@ export function WorkerTodayCollectionView({
               <button
                 type="submit"
                 disabled={addingEntry || totalAmount <= 0}
-                className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 text-white text-sm sm:text-base font-bold hover:bg-emerald-700 active:scale-[0.99] transition-all disabled:opacity-50 shadow-xs"
+                className={`w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-white text-sm sm:text-base font-bold active:scale-[0.99] transition-all disabled:opacity-50 shadow-xs ${
+                  editingPaymentId
+                    ? 'bg-blue-600 hover:bg-blue-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
                 {addingEntry ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
+                ) : editingPaymentId ? (
+                  <Pencil className="w-4 h-4" />
                 ) : (
                   <IndianRupee className="w-4 h-4" />
                 )}
                 {addingEntry
-                  ? 'Adding Entry...'
-                  : isOnline
-                    ? `Add to Today's Collection (${formatINR(totalAmount)})`
-                    : `Save Offline to Today's Collection (${formatINR(totalAmount)})`}
+                  ? editingPaymentId
+                    ? 'Saving Changes...'
+                    : 'Adding Entry...'
+                  : editingPaymentId
+                    ? `Save Changes (${formatINR(totalAmount)})`
+                    : isOnline
+                      ? `Add to Today's Collection (${formatINR(totalAmount)})`
+                      : `Save Offline to Today's Collection (${formatINR(totalAmount)})`}
               </button>
             </div>
           )}
@@ -1022,9 +1281,19 @@ export function WorkerTodayCollectionView({
                       : ''}
                   </div>
                 </div>
-                <span className="font-mono font-bold text-slate-900 tabular-nums">
-                  {formatINR(item.totalAmount)}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono font-bold text-slate-900 tabular-nums">
+                    {formatINR(item.totalAmount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveOfflineItem(item.idempotencyKey, item.customerName)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-rose-300 text-rose-700 text-[11px] font-semibold hover:bg-rose-50"
+                  >
+                    <Undo2 className="w-3 h-3" />
+                    Undo
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -1048,6 +1317,35 @@ export function WorkerTodayCollectionView({
           isOwner={false}
           showEmptyTables
           hideReviewedFooter
+          busyPaymentId={busyPaymentId}
+          onEditPayment={(p) => {
+            const found = payments.find((row) => row.id === p.paymentId);
+            startEditPayment({
+              paymentId: p.paymentId,
+              receiptNumber: p.receiptNumber,
+              customerId: p.customerId,
+              serviceSelection: found?.serviceSelection ?? p.serviceSelection,
+              cableAmount: found?.cableAmount ?? p.cableAmount,
+              internetAmount: found?.internetAmount ?? p.internetAmount,
+              method: found?.method ?? p.method,
+              upiRecipient: found?.upiRecipient ?? p.upiRecipient,
+              upiReference: found?.upiReference ?? p.upiReference,
+              notes: found?.notes ?? p.notes ?? null,
+            });
+          }}
+          onUndoPayment={(p) => {
+            const modeTxt =
+              p.method === 'UPI' && p.upiRecipient
+                ? `UPI (${p.upiRecipient === 'BALAJI' ? 'Balaji' : 'Nitheesh'})`
+                : p.method;
+            setConfirmUndoTarget({
+              paymentId: p.paymentId,
+              customerName: p.customerName,
+              customerCode: p.customerCode,
+              amount: p.totalAmount,
+              methodText: modeTxt,
+            });
+          }}
           statusLabelOverride={handoverBadgeLabel}
           statusToneOverride={
             unsubmittedCount > 0
@@ -1281,6 +1579,29 @@ export function WorkerTodayCollectionView({
           </div>
         )}
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmUndoTarget)}
+        title="Undo This Entry?"
+        description={
+          confirmUndoTarget
+            ? `Remove ${confirmUndoTarget.customerName} (${confirmUndoTarget.customerCode}) · ${formatINR(confirmUndoTarget.amount)} (${confirmUndoTarget.methodText}) from Today's Collection? No Owner permission is needed because this batch has not been submitted yet.`
+            : ''
+        }
+        confirmLabel="Undo Entry"
+        variant="danger"
+        busy={Boolean(confirmUndoTarget && busyPaymentId === confirmUndoTarget.paymentId)}
+        onCancel={() => setConfirmUndoTarget(null)}
+        onConfirm={() => {
+          if (confirmUndoTarget) {
+            handleUndoPaymentDirect(
+              confirmUndoTarget.paymentId,
+              confirmUndoTarget.customerName,
+              confirmUndoTarget.amount,
+            );
+          }
+        }}
+      />
 
       <DeleteHandoverModal
         target={deletingTarget}

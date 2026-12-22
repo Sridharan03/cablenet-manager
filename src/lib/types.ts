@@ -316,6 +316,8 @@ export interface DailyHandoverRecord {
     upiReference: string | null;
     paymentDate: string;
     approvalStatus: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'REVERSED' | 'CORRECTION_REQUESTED';
+    handoverId?: string | null;
+    notes?: string | null;
     createdAt?: string;
   }>;
 }

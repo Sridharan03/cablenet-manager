@@ -5,6 +5,7 @@ import {
   Edit3,
   Loader2,
   RefreshCw,
+  Undo2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -16,7 +17,8 @@ import { useToast } from '../ui/ToastProvider.tsx';
 
 type EntryFilter =
   | 'ALL'
-  | 'PENDING_APPROVAL'
+  | 'NOT_SUBMITTED'
+  | 'AWAITING_OWNER'
   | 'APPROVED'
   | 'REJECTED'
   | 'CORRECTION_REQUESTED';
@@ -46,20 +48,24 @@ export function WorkerEntriesView({
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionNote, setCorrectionNote] = useState('');
   const [submittingCorrection, setSubmittingCorrection] = useState(false);
+  const [undoingEntry, setUndoingEntry] = useState(false);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const [correctionSuccess, setCorrectionSuccess] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const map = {
       ALL: payments.length,
-      PENDING_APPROVAL: 0,
+      NOT_SUBMITTED: 0,
+      AWAITING_OWNER: 0,
       APPROVED: 0,
       REJECTED: 0,
       CORRECTION_REQUESTED: 0,
     };
     for (const p of payments) {
-      if (p.approvalStatus === 'PENDING_APPROVAL') map.PENDING_APPROVAL += 1;
-      else if (p.approvalStatus === 'APPROVED') map.APPROVED += 1;
+      if (p.approvalStatus === 'PENDING_APPROVAL') {
+        if (p.handoverId) map.AWAITING_OWNER += 1;
+        else map.NOT_SUBMITTED += 1;
+      } else if (p.approvalStatus === 'APPROVED') map.APPROVED += 1;
       else if (p.approvalStatus === 'REJECTED') map.REJECTED += 1;
       else if (p.approvalStatus === 'CORRECTION_REQUESTED') map.CORRECTION_REQUESTED += 1;
     }
@@ -68,6 +74,12 @@ export function WorkerEntriesView({
 
   const filtered = useMemo(() => {
     if (filter === 'ALL') return payments;
+    if (filter === 'NOT_SUBMITTED') {
+      return payments.filter((p) => p.approvalStatus === 'PENDING_APPROVAL' && !p.handoverId);
+    }
+    if (filter === 'AWAITING_OWNER') {
+      return payments.filter((p) => p.approvalStatus === 'PENDING_APPROVAL' && Boolean(p.handoverId));
+    }
     return payments.filter((p) => p.approvalStatus === filter);
   }, [payments, filter]);
 
@@ -115,6 +127,29 @@ export function WorkerEntriesView({
       );
     } finally {
       setSubmittingCorrection(false);
+    }
+  };
+
+  const handleUndoUnsubmitted = async () => {
+    if (!selectedEntry || undoingEntry) return;
+    setUndoingEntry(true);
+    setCorrectionError(null);
+    setCorrectionSuccess(null);
+    try {
+      await apiRequest(`/api/payments/${selectedEntry.id}`, { method: 'DELETE' });
+      const removedName = selectedEntry.customerName;
+      const removedAmt = selectedEntry.totalAmount;
+      setSelectedEntry(null);
+      showToast({
+        title: 'Entry undone',
+        description: `Removed ${removedName} (${formatINR(removedAmt)}) from Today's Collection.`,
+        variant: 'info',
+      });
+      await onRefresh();
+    } catch (err) {
+      setCorrectionError(err instanceof Error ? err.message : 'Unable to undo this entry.');
+    } finally {
+      setUndoingEntry(false);
     }
   };
 
@@ -180,7 +215,8 @@ export function WorkerEntriesView({
         {(
           [
             { id: 'ALL', label: `All (${counts.ALL})` },
-            { id: 'PENDING_APPROVAL', label: `Pending Approval (${counts.PENDING_APPROVAL})` },
+            { id: 'NOT_SUBMITTED', label: `Not Sent Yet (${counts.NOT_SUBMITTED})` },
+            { id: 'AWAITING_OWNER', label: `Awaiting Owner (${counts.AWAITING_OWNER})` },
             { id: 'APPROVED', label: `Approved (${counts.APPROVED})` },
             { id: 'CORRECTION_REQUESTED', label: `Correction Requested (${counts.CORRECTION_REQUESTED})` },
             { id: 'REJECTED', label: `Rejected (${counts.REJECTED})` },
@@ -243,7 +279,10 @@ export function WorkerEntriesView({
                   · {formatDateTimeIST(p.createdAt)}
                 </p>
                 <div className="pt-0.5 flex items-center gap-2 flex-wrap">
-                  <ApprovalStatusLabelView status={p.approvalStatus} />
+                  <ApprovalStatusLabelView
+                    status={p.approvalStatus}
+                    notSubmitted={p.approvalStatus === 'PENDING_APPROVAL' && !p.handoverId}
+                  />
                   {p.approvalStatus === 'PENDING_APPROVAL' && (
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${
@@ -252,7 +291,9 @@ export function WorkerEntriesView({
                           : 'bg-blue-50 text-blue-700 border-blue-200'
                       }`}
                     >
-                      {p.handoverId ? 'Submitted — Awaiting Owner' : "In Today's Collection (Not Submitted)"}
+                      {p.handoverId
+                        ? 'Submitted in Daily Batch'
+                        : "In Today's Collection (No Alert Sent)"}
                     </span>
                   )}
                   <span className="font-mono text-[11px] text-slate-400">{p.receiptNumber}</span>
@@ -323,13 +364,21 @@ export function WorkerEntriesView({
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Approval Status</span>
-                  <ApprovalStatusLabelView status={selectedEntry.approvalStatus} />
+                  <ApprovalStatusLabelView
+                    status={selectedEntry.approvalStatus}
+                    notSubmitted={
+                      selectedEntry.approvalStatus === 'PENDING_APPROVAL' &&
+                      !selectedEntry.handoverId
+                    }
+                  />
                 </div>
                 {selectedEntry.approvalStatus === 'PENDING_APPROVAL' && (
                   <div className="flex justify-between">
                     <span className="text-slate-500">Batch Status</span>
                     <span className={`font-semibold ${selectedEntry.handoverId ? 'text-amber-700' : 'text-blue-700'}`}>
-                      {selectedEntry.handoverId ? 'Submitted in Daily Collection' : "In Today's Collection (Unsubmitted)"}
+                      {selectedEntry.handoverId
+                        ? 'Submitted in Daily Collection'
+                        : "Not Sent Yet — Submit Today's Collection together"}
                     </span>
                   </div>
                 )}
@@ -412,14 +461,35 @@ export function WorkerEntriesView({
               )}
 
               {selectedEntry.approvalStatus !== 'REVERSED' && !correctionOpen && (
-                <button
-                  type="button"
-                  onClick={() => setCorrectionOpen(true)}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  Request Correction from Owner
-                </button>
+                selectedEntry.approvalStatus === 'PENDING_APPROVAL' && !selectedEntry.handoverId ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={undoingEntry}
+                      onClick={handleUndoUnsubmitted}
+                      className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-300 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      {undoingEntry ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Undo2 className="w-3.5 h-3.5" />
+                      )}
+                      {undoingEntry ? 'Removing...' : 'Undo / Remove Entry (No Owner Permission Needed)'}
+                    </button>
+                    <p className="text-[11px] text-center text-slate-500">
+                      To change customer or amount, undo here or edit directly in <strong>Today&apos;s Collection</strong>.
+                    </p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCorrectionOpen(true)}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Request Correction from Owner
+                  </button>
+                )
               )}
 
               {correctionOpen && (

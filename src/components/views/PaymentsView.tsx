@@ -381,7 +381,10 @@ export function PaymentsView({
                             {p.approvalStatus === 'APPROVED' ? formatINR(remDue) : '—'}
                           </td>
                           <td className="py-2.5 px-3.5 whitespace-nowrap">
-                            <ApprovalStatusLabelView status={p.approvalStatus} />
+                            <ApprovalStatusLabelView
+                              status={p.approvalStatus}
+                              notSubmitted={p.approvalStatus === 'PENDING_APPROVAL' && !p.handoverId}
+                            />
                           </td>
                           <td className="py-2.5 px-3.5 whitespace-nowrap">
                             <div className="inline-flex items-center gap-3 text-xs">
