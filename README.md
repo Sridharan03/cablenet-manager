@@ -52,6 +52,7 @@ It features separate Owner and Worker interfaces, allowing business owners to mo
 - Submit daily collections for Owner approval.
 - View payment and pending customer information.
 
+
 ## 📌 Core Modules
 
 1. Dashboard and Analytics
@@ -69,11 +70,22 @@ It features separate Owner and Worker interfaces, allowing business owners to mo
 
 ### Overall System Workflow
 
-![CableNet System Workflow](images/cablenet-system-workflow.png)
+![CableNet System Workflow](<img width="1917" height="978" alt="Screenshot 2026-12-23 102747" src="https://github.com/user-attachments/assets/d4e314a6-e21b-41b8-a737-ed72da0aed11" />
+)
 
 ### Billing and Collection Workflow
 
-![Billing and Collection Workflow](images/billing-collection-workflow.png)
+![Billing and Collection Workflow](<img width="1917" height="975" alt="image" src="https://github.com/user-attachments/assets/1d4f8163-b7f4-4257-96cb-8948fd24a07e" />
+)
+### How the Workflows Work Together
+
+- Customer Management stores and maintains customer information.
+- Billing calculates monthly service charges.
+- Workers record customer payments.
+- Owners review and approve collection submissions.
+- PostgreSQL stores the application data.
+  <img width="882" height="698" alt="Screenshot 2026-12-23 102630" src="https://github.com/user-attachments/assets/8f87e4ef-7b36-49b0-be83-b4f8db15afe7" />
+
 
 ## 🗄️ Database
 
