@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
+  CheckCircle2,
   IndianRupee,
   MessageCircle,
   Phone,
@@ -10,24 +12,44 @@ import {
   Tv,
   Users,
   Wifi,
+  X,
 } from 'lucide-react';
+import { apiRequest } from '../../lib/api.ts';
 import {
   buildWhatsappClickToChatUrl,
   fillWhatsappTemplate,
   formatDateDisplay,
+  formatDateShort,
   formatINR,
+  getTodayISTClient,
 } from '../../lib/format.ts';
 import type {
   AuthUser,
   PendingCustomersResponse,
   PendingServiceCustomerRow,
+  WhatsappReminderRecord,
   WhatsappTemplateRecord,
 } from '../../lib/types.ts';
+import { useToast } from '../ui/ToastProvider.tsx';
 
 type ServiceFilter = 'ALL' | 'CABLE' | 'INTERNET' | 'BOTH';
 type DueFilter = 'ALL' | 'OVERDUE' | 'PARTIAL';
+type ReminderFilter = 'ALL' | 'NEEDS_REMINDER' | 'REMINDED';
 type MinAmountFilter = '0' | '500' | '1000' | '2000';
 type SortOption = 'HIGHEST' | 'LOWEST' | 'MONTHS' | 'NAME' | 'CODE';
+
+function formatRemindedBadge(remindedAt: string): string {
+  const remindedDateIST = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(remindedAt));
+  if (remindedDateIST === getTodayISTClient()) {
+    return 'Reminded today';
+  }
+  return `Reminded ${formatDateShort(remindedDateIST)}`;
+}
 
 interface PendingCustomersViewProps {
   user: AuthUser;
@@ -117,16 +139,142 @@ export function PendingCustomersView({
   onSelectCustomer,
   onCollectPayment,
 }: PendingCustomersViewProps) {
+  const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [serviceFilter, setServiceFilter] = useState<ServiceFilter>('ALL');
   const [dueFilter, setDueFilter] = useState<DueFilter>('ALL');
+  const [reminderFilter, setReminderFilter] = useState<ReminderFilter>('ALL');
   const [minAmount, setMinAmount] = useState<MinAmountFilter>('0');
   const [sortBy, setSortBy] = useState<SortOption>('HIGHEST');
+  const [remindersMap, setRemindersMap] = useState<Record<string, WhatsappReminderRecord>>({});
+  const [busyReminderKey, setBusyReminderKey] = useState<string | null>(null);
+
+  const loadReminders = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ reminders: WhatsappReminderRecord[] }>('/api/whatsapp/reminders');
+      const next: Record<string, WhatsappReminderRecord> = {};
+      for (const r of res.reminders) {
+        next[`${r.customerId}:${r.serviceType}`] = r;
+      }
+      setRemindersMap(next);
+    } catch {
+      // keep existing UI usable if reminder log lookup fails
+    }
+  }, []);
+
+  useEffect(() => {
+    loadReminders();
+  }, [loadReminders]);
+
+  const getReminder = useCallback(
+    (customerId: string, serviceType: 'CABLE' | 'INTERNET'): WhatsappReminderRecord | null => {
+      return remindersMap[`${customerId}:${serviceType}`] ?? remindersMap[`${customerId}:BOTH`] ?? null;
+    },
+    [remindersMap],
+  );
+
+  const handleRefreshAll = useCallback(() => {
+    onRefresh();
+    loadReminders();
+  }, [onRefresh, loadReminders]);
+
+  const handleMarkReminded = useCallback(
+    async (row: PendingServiceCustomerRow, silent = false) => {
+      const key = `${row.customerId}:${row.serviceType}`;
+      const prev = remindersMap[key];
+      const optimistic: WhatsappReminderRecord = {
+        customerId: row.customerId,
+        serviceType: row.serviceType,
+        remindedAt: new Date().toISOString(),
+        remindedByName: user.name,
+        amount: row.outstanding,
+      };
+      setRemindersMap((curr) => ({ ...curr, [key]: optimistic }));
+      setBusyReminderKey(key);
+      try {
+        const res = await apiRequest<{ reminder: WhatsappReminderRecord }>('/api/whatsapp/reminders', {
+          method: 'POST',
+          body: JSON.stringify({
+            customerId: row.customerId,
+            serviceType: row.serviceType,
+            amount: row.outstanding,
+          }),
+        });
+        setRemindersMap((curr) => ({ ...curr, [key]: res.reminder }));
+        if (!silent) {
+          showToast({
+            title: 'Marked reminded',
+            description: `${row.name} (${row.serviceType === 'CABLE' ? 'Cable TV' : 'Internet'}) added to reminded list.`,
+            variant: 'success',
+          });
+        }
+      } catch (err) {
+        setRemindersMap((curr) => {
+          const copy = { ...curr };
+          if (prev) copy[key] = prev;
+          else delete copy[key];
+          return copy;
+        });
+        showToast({
+          title: 'Could not save reminder',
+          description: err instanceof Error ? err.message : 'Please try again.',
+          variant: 'error',
+        });
+      } finally {
+        setBusyReminderKey(null);
+      }
+    },
+    [remindersMap, showToast, user.name],
+  );
+
+  const handleClearReminder = useCallback(
+    async (row: PendingServiceCustomerRow) => {
+      const key = `${row.customerId}:${row.serviceType}`;
+      const bothKey = `${row.customerId}:BOTH`;
+      const prevSpecific = remindersMap[key];
+      const prevBoth = remindersMap[bothKey];
+      const targetService = prevSpecific ? row.serviceType : prevBoth ? 'BOTH' : row.serviceType;
+
+      setRemindersMap((curr) => {
+        const copy = { ...curr };
+        delete copy[`${row.customerId}:${targetService}`];
+        return copy;
+      });
+      setBusyReminderKey(key);
+      try {
+        await apiRequest(
+          `/api/whatsapp/reminders/${row.customerId}?serviceType=${targetService}`,
+          { method: 'DELETE' },
+        );
+        showToast({
+          title: 'Reminder cleared',
+          description: `${row.name} moved back to Needs Reminder.`,
+          variant: 'info',
+        });
+      } catch (err) {
+        setRemindersMap((curr) => {
+          const copy = { ...curr };
+          if (prevSpecific) copy[key] = prevSpecific;
+          if (prevBoth) copy[bothKey] = prevBoth;
+          return copy;
+        });
+        showToast({
+          title: 'Could not undo reminder',
+          description: err instanceof Error ? err.message : 'Please try again.',
+          variant: 'error',
+        });
+      } finally {
+        setBusyReminderKey(null);
+      }
+    },
+    [remindersMap, showToast],
+  );
 
   const hasActiveFilters =
     search.trim() !== '' ||
     serviceFilter !== 'ALL' ||
     dueFilter !== 'ALL' ||
+    reminderFilter !== 'ALL' ||
     minAmount !== '0' ||
     sortBy !== 'HIGHEST';
 
@@ -134,64 +282,82 @@ export function PendingCustomersView({
     setSearch('');
     setServiceFilter('ALL');
     setDueFilter('ALL');
+    setReminderFilter('ALL');
     setMinAmount('0');
     setSortBy('HIGHEST');
   };
 
-  const applyFilters = (rows: PendingServiceCustomerRow[]) => {
-    const q = search.trim().toLowerCase();
-    const min = Number(minAmount) || 0;
+  const applyFilters = useCallback(
+    (rows: PendingServiceCustomerRow[], ignoreReminder = false) => {
+      const q = search.trim().toLowerCase();
+      const min = Number(minAmount) || 0;
 
-    const filtered = rows.filter((r) => {
-      if (serviceFilter === 'BOTH' && !r.hasBothPending) return false;
-      if (dueFilter === 'OVERDUE' && !r.hasOverdue) return false;
-      if (dueFilter === 'PARTIAL' && !r.hasPartial) return false;
-      if (min > 0 && r.outstanding < min) return false;
-      if (!q) return true;
-      return (
-        r.name.toLowerCase().includes(q) ||
-        r.customerCode.toLowerCase().includes(q) ||
-        (r.mobile ?? '').toLowerCase().includes(q) ||
-        (r.area ?? '').toLowerCase().includes(q)
-      );
-    });
+      const filtered = rows.filter((r) => {
+        if (serviceFilter === 'BOTH' && !r.hasBothPending) return false;
+        if (dueFilter === 'OVERDUE' && !r.hasOverdue) return false;
+        if (dueFilter === 'PARTIAL' && !r.hasPartial) return false;
+        if (min > 0 && r.outstanding < min) return false;
+        if (!ignoreReminder && reminderFilter !== 'ALL') {
+          const hasRem = Boolean(getReminder(r.customerId, r.serviceType));
+          if (reminderFilter === 'REMINDED' && !hasRem) return false;
+          if (reminderFilter === 'NEEDS_REMINDER' && hasRem) return false;
+        }
+        if (!q) return true;
+        return (
+          r.name.toLowerCase().includes(q) ||
+          r.customerCode.toLowerCase().includes(q) ||
+          (r.mobile ?? '').toLowerCase().includes(q) ||
+          (r.area ?? '').toLowerCase().includes(q)
+        );
+      });
 
-    filtered.sort((a, b) => {
-      switch (sortBy) {
-        case 'LOWEST':
-          return a.outstanding - b.outstanding || a.customerCode.localeCompare(b.customerCode);
-        case 'MONTHS':
-          return (
-            b.pendingMonthsCount - a.pendingMonthsCount ||
-            b.outstanding - a.outstanding
-          );
-        case 'NAME':
-          return a.name.localeCompare(b.name);
-        case 'CODE':
-          return a.customerCode.localeCompare(b.customerCode);
-        case 'HIGHEST':
-        default:
-          return b.outstanding - a.outstanding || a.customerCode.localeCompare(b.customerCode);
-      }
-    });
+      filtered.sort((a, b) => {
+        switch (sortBy) {
+          case 'LOWEST':
+            return a.outstanding - b.outstanding || a.customerCode.localeCompare(b.customerCode);
+          case 'MONTHS':
+            return (
+              b.pendingMonthsCount - a.pendingMonthsCount ||
+              b.outstanding - a.outstanding
+            );
+          case 'NAME':
+            return a.name.localeCompare(b.name);
+          case 'CODE':
+            return a.customerCode.localeCompare(b.customerCode);
+          case 'HIGHEST':
+          default:
+            return b.outstanding - a.outstanding || a.customerCode.localeCompare(b.customerCode);
+        }
+      });
 
-    return filtered;
-  };
+      return filtered;
+    },
+    [search, serviceFilter, dueFilter, minAmount, reminderFilter, sortBy, getReminder],
+  );
+
+  const baseQueueCounts = useMemo(() => {
+    const cableBase = serviceFilter === 'INTERNET' ? [] : applyFilters(data?.cablePending ?? [], true);
+    const internetBase = serviceFilter === 'CABLE' ? [] : applyFilters(data?.internetPending ?? [], true);
+    const combined = [...cableBase, ...internetBase];
+    let reminded = 0;
+    for (const r of combined) {
+      if (getReminder(r.customerId, r.serviceType)) reminded++;
+    }
+    return {
+      total: combined.length,
+      reminded,
+      needsReminder: combined.length - reminded,
+    };
+  }, [data?.cablePending, data?.internetPending, serviceFilter, applyFilters, getReminder]);
 
   const cableRows = useMemo(
-    () =>
-      serviceFilter === 'INTERNET'
-        ? []
-        : applyFilters(data?.cablePending ?? []),
-    [data?.cablePending, search, serviceFilter, dueFilter, minAmount, sortBy],
+    () => (serviceFilter === 'INTERNET' ? [] : applyFilters(data?.cablePending ?? [])),
+    [data?.cablePending, serviceFilter, applyFilters],
   );
 
   const internetRows = useMemo(
-    () =>
-      serviceFilter === 'CABLE'
-        ? []
-        : applyFilters(data?.internetPending ?? []),
-    [data?.internetPending, search, serviceFilter, dueFilter, minAmount, sortBy],
+    () => (serviceFilter === 'CABLE' ? [] : applyFilters(data?.internetPending ?? [])),
+    [data?.internetPending, serviceFilter, applyFilters],
   );
 
   const cableSubtotal = useMemo(
@@ -292,6 +458,8 @@ export function PendingCustomersView({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {rows.map((row) => {
+                    const reminder = getReminder(row.customerId, row.serviceType);
+                    const isBusy = busyReminderKey === `${row.customerId}:${row.serviceType}`;
                     const waUrl = buildWhatsappClickToChatUrl(
                       row.mobile,
                       buildReminderMessage(row, templates),
@@ -313,6 +481,26 @@ export function PendingCustomersView({
                             {row.hasBothPending && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
                                 Both Due
+                              </span>
+                            )}
+                            {reminder && (
+                              <span
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Reminded by ${reminder.remindedByName}`}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                {formatRemindedBadge(reminder.remindedAt)}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleClearReminder(row)}
+                                  aria-label={`Undo reminded status for ${row.name}`}
+                                  title="Undo reminded status"
+                                  className="ml-0.5 rounded hover:bg-emerald-200/70 p-0.5 text-emerald-800 disabled:opacity-50"
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
                               </span>
                             )}
                           </div>
@@ -398,11 +586,27 @@ export function PendingCustomersView({
                               href={waUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              title="Send WhatsApp reminder"
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                              onClick={() => handleMarkReminded(row)}
+                              title={reminder ? 'Resend WhatsApp reminder' : 'Send WhatsApp reminder & mark reminded'}
+                              className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors ${
+                                reminder
+                                  ? 'border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              }`}
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
                             </a>
+                            {!reminder && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleMarkReminded(row)}
+                                title="Mark reminded without opening WhatsApp"
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-emerald-700 transition-colors disabled:opacity-50"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onCollectPayment(row.customerId)}
@@ -422,6 +626,8 @@ export function PendingCustomersView({
             {/* Mobile Card List */}
             <div className="md:hidden divide-y divide-slate-100">
               {rows.map((row) => {
+                const reminder = getReminder(row.customerId, row.serviceType);
+                const isBusy = busyReminderKey === `${row.customerId}:${row.serviceType}`;
                 const waUrl = buildWhatsappClickToChatUrl(
                   row.mobile,
                   buildReminderMessage(row, templates),
@@ -443,6 +649,24 @@ export function PendingCustomersView({
                           {row.hasBothPending && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
                               Both Due
+                            </span>
+                          )}
+                          {reminder && (
+                            <span
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            >
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              {formatRemindedBadge(reminder.remindedAt)}
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleClearReminder(row)}
+                                aria-label={`Undo reminded status for ${row.name}`}
+                                className="ml-0.5 rounded hover:bg-emerald-200/70 p-0.5 text-emerald-800 disabled:opacity-50"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
                             </span>
                           )}
                         </div>
@@ -501,22 +725,39 @@ export function PendingCustomersView({
                     </div>
 
                     <div
-                      className="grid grid-cols-2 gap-2 pt-1"
+                      className="flex flex-wrap gap-2 pt-1"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <a
                         href={waUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100"
+                        onClick={() => handleMarkReminded(row)}
+                        className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                          reminder
+                            ? 'border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-200'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                        }`}
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        WhatsApp Remind
+                        {reminder ? 'Remind Again' : 'WhatsApp Remind'}
                       </a>
+                      {!reminder && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleMarkReminded(row)}
+                          title="Mark reminded"
+                          aria-label={`Mark ${row.name} as reminded`}
+                          className="min-h-[40px] px-3 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onCollectPayment(row.customerId)}
-                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#091836] text-white text-xs font-semibold hover:bg-[#132c5f]"
+                        className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#091836] text-white text-xs font-semibold hover:bg-[#132c5f]"
                       >
                         <IndianRupee className="w-3.5 h-3.5" />
                         Collect Payment
@@ -549,7 +790,7 @@ export function PendingCustomersView({
         </div>
         <button
           type="button"
-          onClick={onRefresh}
+          onClick={handleRefreshAll}
           disabled={loading}
           className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0 self-start sm:self-auto"
         >
@@ -703,20 +944,59 @@ export function PendingCustomersView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>
-            Tap any customer row to view full billing history, pending invoices, WhatsApp reminder, and Collect Payment.
-          </span>
-          {hasActiveFilters && (
+        {/* WhatsApp Reminder Queue Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="WhatsApp reminder queue">
             <button
               type="button"
-              onClick={resetFilters}
-              className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+              onClick={() => setReminderFilter('ALL')}
+              className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                reminderFilter === 'ALL'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
             >
-              <RotateCcw className="w-3 h-3" />
-              Reset Filters
+              All Pending ({baseQueueCounts.total})
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setReminderFilter('NEEDS_REMINDER')}
+              className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                reminderFilter === 'NEEDS_REMINDER'
+                  ? 'bg-amber-500 text-slate-950 border-amber-500'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              Needs Reminder ({baseQueueCounts.needsReminder})
+            </button>
+            <button
+              type="button"
+              onClick={() => setReminderFilter('REMINDED')}
+              className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                reminderFilter === 'REMINDED'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+              }`}
+            >
+              Reminded ({baseQueueCounts.reminded})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <span className="hidden sm:inline">
+              Tapping WhatsApp opens the chat and marks the customer reminded.
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset Filters
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

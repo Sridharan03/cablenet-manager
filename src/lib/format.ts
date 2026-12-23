@@ -1,5 +1,20 @@
 export const BUSINESS_WHATSAPP_NUMBER = '8907358175';
 
+let activeBusinessWhatsappNumber = BUSINESS_WHATSAPP_NUMBER;
+
+export function getBusinessWhatsappNumber(): string {
+  return activeBusinessWhatsappNumber || BUSINESS_WHATSAPP_NUMBER;
+}
+
+export function setActiveBusinessWhatsappNumber(value: string | null | undefined): void {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 10) {
+    activeBusinessWhatsappNumber = digits;
+  } else if (digits.length === 12 && digits.startsWith('91')) {
+    activeBusinessWhatsappNumber = digits.slice(2);
+  }
+}
+
 export function formatINR(amount: number | null | undefined): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) return '—';
   return new Intl.NumberFormat('en-IN', {
@@ -144,8 +159,9 @@ export function buildWhatsappClickToChatUrl(mobile: string | null | undefined, m
   targetPhoneLabel: string;
 } {
   const customerWa = normalizeIndianWhatsappDigits(mobile);
-  const target = customerWa || `91${BUSINESS_WHATSAPP_NUMBER}`;
-  const label = customerWa ? mobile! : `${BUSINESS_WHATSAPP_NUMBER} (Business)`;
+  const businessWa = getBusinessWhatsappNumber();
+  const target = customerWa || `91${businessWa}`;
+  const label = customerWa ? mobile! : `${businessWa} (Business)`;
   return {
     url: `https://wa.me/${target}?text=${encodeURIComponent(message)}`,
     targetPhoneLabel: label,

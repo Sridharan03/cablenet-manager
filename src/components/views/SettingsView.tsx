@@ -13,13 +13,19 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
-import { BUSINESS_WHATSAPP_NUMBER, formatDateTimeIST, formatINR } from '../../lib/format.ts';
+import {
+  getBusinessWhatsappNumber,
+  setActiveBusinessWhatsappNumber,
+  formatDateTimeIST,
+  formatINR,
+} from '../../lib/format.ts';
 import type {
   AuthUser,
   ImportPreviewItem,
   SystemStatusResponse,
   WhatsappTemplateRecord,
 } from '../../lib/types.ts';
+import { useToast } from '../ui/ToastProvider.tsx';
 
 interface WorkerRecord {
   id: string;
@@ -95,8 +101,13 @@ export function SettingsView({
   const [workerMsg, setWorkerMsg] = useState<string | null>(null);
 
   // WhatsApp templates state
+  const { showToast } = useToast();
   const [editingTemplates, setEditingTemplates] = useState<Record<string, { title: string; body: string }>>({});
   const [tplMsg, setTplMsg] = useState<string | null>(null);
+  const [whatsappNumber, setWhatsappNumber] = useState(getBusinessWhatsappNumber());
+  const [waSaving, setWaSaving] = useState(false);
+  const [waErr, setWaErr] = useState<string | null>(null);
+  const [waMsg, setWaMsg] = useState<string | null>(null);
 
   // Database monitoring & backups state
   const [sysStatus, setSysStatus] = useState<SystemStatusResponse | null>(null);
@@ -140,8 +151,19 @@ export function SettingsView({
     }
   };
 
+  const loadWhatsappSettings = async () => {
+    try {
+      const res = await apiRequest<{ businessWhatsappNumber: string }>('/api/whatsapp/settings');
+      setWhatsappNumber(res.businessWhatsappNumber);
+      setActiveBusinessWhatsappNumber(res.businessWhatsappNumber);
+    } catch {
+      // keep default number if endpoint unavailable
+    }
+  };
+
   useEffect(() => {
     loadImportStatus();
+    loadWhatsappSettings();
     if (isOwner) {
       loadWorkers();
       loadSystemStatus();
@@ -289,6 +311,32 @@ export function SettingsView({
     }
   };
 
+  const handleSaveWhatsappNumber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner) return;
+    setWaErr(null);
+    setWaMsg(null);
+    setWaSaving(true);
+    try {
+      const res = await apiRequest<{ businessWhatsappNumber: string }>('/api/whatsapp/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ businessWhatsappNumber: whatsappNumber }),
+      });
+      setWhatsappNumber(res.businessWhatsappNumber);
+      setActiveBusinessWhatsappNumber(res.businessWhatsappNumber);
+      setWaMsg(`Business WhatsApp number updated to ${res.businessWhatsappNumber}.`);
+      showToast({
+        title: 'WhatsApp number saved',
+        description: `Fallback business number is now ${res.businessWhatsappNumber}.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      setWaErr(err instanceof Error ? err.message : 'Failed to update WhatsApp number.');
+    } finally {
+      setWaSaving(false);
+    }
+  };
+
   const handleSaveTemplate = async (key: string) => {
     const val = editingTemplates[key];
     if (!val) return;
@@ -363,7 +411,7 @@ export function SettingsView({
               tab === 'import' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Initial Data Import
+            Data Import
           </button>
         )}
         {isOwner && (
@@ -374,7 +422,7 @@ export function SettingsView({
               tab === 'workers' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Workers &amp; Users
+            Team Accounts
           </button>
         )}
         <button
@@ -384,7 +432,7 @@ export function SettingsView({
             tab === 'whatsapp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          WhatsApp Templates
+          WhatsApp
         </button>
         {isOwner && (
           <button
@@ -394,7 +442,7 @@ export function SettingsView({
               tab === 'database' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Database &amp; Backups
+            Backups &amp; DB
           </button>
         )}
       </div>
@@ -777,9 +825,61 @@ export function SettingsView({
               Manual WhatsApp Click-to-Chat Templates
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Business WhatsApp Number: <strong className="font-mono">{BUSINESS_WHATSAPP_NUMBER}</strong>. Messages always open in WhatsApp for manual review before sending. Placeholders: <code className="font-mono">{'{name}'}</code>, <code className="font-mono">{'{code}'}</code>, <code className="font-mono">{'{service}'}</code>, <code className="font-mono">{'{pending}'}</code>, <code className="font-mono">{'{amount}'}</code>, <code className="font-mono">{'{receipt}'}</code>, <code className="font-mono">{'{date}'}</code>, <code className="font-mono">{'{dueDate}'}</code>, <code className="font-mono">{'{monthlyCharge}'}</code>.
+              Messages always open in WhatsApp for manual review before sending. Placeholders: <code className="font-mono">{'{name}'}</code>, <code className="font-mono">{'{code}'}</code>, <code className="font-mono">{'{service}'}</code>, <code className="font-mono">{'{pending}'}</code>, <code className="font-mono">{'{amount}'}</code>, <code className="font-mono">{'{receipt}'}</code>, <code className="font-mono">{'{date}'}</code>, <code className="font-mono">{'{dueDate}'}</code>, <code className="font-mono">{'{monthlyCharge}'}</code>.
             </p>
           </div>
+
+          <form
+            onSubmit={handleSaveWhatsappNumber}
+            className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="flex-1 max-w-xs">
+                <label
+                  htmlFor="business-whatsapp-input"
+                  className="block text-xs font-semibold text-emerald-950 mb-1"
+                >
+                  Business WhatsApp Number (Fallback)
+                </label>
+                <div className="flex items-center">
+                  <span className="min-h-[40px] px-2.5 inline-flex items-center rounded-l-lg border border-r-0 border-emerald-200 bg-white text-xs font-mono text-slate-500">
+                    +91
+                  </span>
+                  <input
+                    id="business-whatsapp-input"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={12}
+                    readOnly={!isOwner}
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    placeholder="8907358175"
+                    className="w-full min-h-[40px] px-3 py-2 text-sm font-mono font-semibold text-slate-900 bg-white border border-emerald-200 rounded-r-lg focus:outline-none focus:border-emerald-500 read-only:bg-slate-50 read-only:text-slate-600"
+                  />
+                </div>
+              </div>
+              {isOwner && (
+                <button
+                  type="submit"
+                  disabled={waSaving}
+                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 shrink-0 self-start sm:self-auto"
+                >
+                  {waSaving ? 'Saving...' : 'Save Number'}
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-emerald-900/80">
+              {isOwner
+                ? 'Used whenever a customer does not have a valid 10-digit WhatsApp mobile number saved. Changes apply immediately for Owner and Workers.'
+                : 'Managed by Owner. Used automatically when a customer has no saved mobile number.'}
+            </p>
+            {waErr && (
+              <p className="text-xs font-medium text-rose-700">{waErr}</p>
+            )}
+            {waMsg && (
+              <p className="text-xs font-medium text-emerald-800">{waMsg}</p>
+            )}
+          </form>
 
           {tplMsg && (
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">

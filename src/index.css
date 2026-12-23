@@ -5,6 +5,11 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --palace-navy: #06132f;
+    --palace-royal: #0757d9;
+    --palace-electric: #078bff;
+    --palace-cyan: #00d4ff;
+    --palace-white: #ffffff;
   }
 
   html,
@@ -31,13 +36,13 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 2px solid #078bff;
     outline-offset: 2px;
   }
 }
 
-/* Lightweight GPU-composited animations for Login & Auth Shell */
-@keyframes cablenet-bg-pan {
+/* Palace Cable GPU-composited animations */
+@keyframes palace-bg-pan {
   0%, 100% {
     background-position: 0% 50%;
   }
@@ -46,29 +51,29 @@
   }
 }
 
-@keyframes cablenet-orb-a {
+@keyframes palace-orb-a {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1);
-    opacity: 0.42;
+    opacity: 0.45;
   }
   50% {
-    transform: translate3d(42px, 28px, 0) scale(1.08);
-    opacity: 0.56;
+    transform: translate3d(38px, 24px, 0) scale(1.08);
+    opacity: 0.62;
   }
 }
 
-@keyframes cablenet-orb-b {
+@keyframes palace-orb-b {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1);
-    opacity: 0.34;
+    opacity: 0.35;
   }
   50% {
-    transform: translate3d(-36px, -24px, 0) scale(1.1);
-    opacity: 0.48;
+    transform: translate3d(-34px, -22px, 0) scale(1.1);
+    opacity: 0.52;
   }
 }
 
-@keyframes cablenet-line-flow {
+@keyframes palace-line-flow {
   from {
     stroke-dashoffset: 0;
   }
@@ -77,21 +82,66 @@
   }
 }
 
-@keyframes cablenet-node-glow {
+@keyframes palace-node-glow {
   0%, 100% {
-    opacity: 0.35;
+    opacity: 0.38;
     transform: scale(1);
   }
   50% {
-    opacity: 0.85;
-    transform: scale(1.25);
+    opacity: 0.9;
+    transform: scale(1.28);
   }
+}
+
+@keyframes palace-logo-sweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  60% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes palace-logo-float {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes palace-btn-flow {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes palace-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-9px, 0, 0); }
+  30% { transform: translate3d(8px, 0, 0); }
+  45% { transform: translate3d(-6px, 0, 0); }
+  60% { transform: translate3d(5px, 0, 0); }
+  75% { transform: translate3d(-3px, 0, 0); }
+  90% { transform: translate3d(2px, 0, 0); }
 }
 
 @keyframes cablenet-card-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0);
+    transform: translate3d(0, 18px, 0);
   }
   to {
     opacity: 1;
@@ -132,55 +182,106 @@
   }
 }
 
+.palace-auth-gradient,
 .cablenet-auth-gradient {
-  background: linear-gradient(125deg, #050b1a 0%, #091836 42%, #0a213d 72%, #061326 100%);
+  background: linear-gradient(125deg, #06132f 0%, #072257 42%, #062f6e 72%, #06132f 100%);
   background-size: 200% 200%;
-  animation: cablenet-bg-pan 18s ease-in-out infinite;
+  animation: palace-bg-pan 18s ease-in-out infinite;
 }
 
+.palace-fallback-grid {
+  background-image:
+    linear-gradient(to right, rgba(7, 139, 255, 0.2) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 212, 255, 0.16) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform: perspective(520px) rotateX(62deg) translateY(14%);
+  transform-origin: center bottom;
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 88%);
+}
+
+.palace-orb-royal,
 .cablenet-orb-blue {
-  animation: cablenet-orb-a 16s ease-in-out infinite;
+  animation: palace-orb-a 16s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
+.palace-orb-cyan,
 .cablenet-orb-emerald {
-  animation: cablenet-orb-b 20s ease-in-out infinite;
+  animation: palace-orb-b 20s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
+.palace-net-line,
 .cablenet-net-line {
-  stroke-dasharray: 6 10;
-  animation: cablenet-line-flow 12s linear infinite;
+  stroke-dasharray: 8 12;
+  animation: palace-line-flow 10s linear infinite;
 }
 
+.palace-net-node,
 .cablenet-net-node {
   transform-box: fill-box;
   transform-origin: center;
-  animation: cablenet-node-glow 5s ease-in-out infinite;
+  animation: palace-node-glow 4.5s ease-in-out infinite;
+}
+
+.palace-logo-sweep {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0) 20%,
+    rgba(0, 212, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0.75) 56%,
+    rgba(7, 139, 255, 0) 85%,
+    transparent 100%
+  );
+  animation: palace-logo-sweep 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.45s 1 both;
+}
+
+.palace-logo-float {
+  animation: palace-logo-float 4.2s ease-in-out infinite;
+}
+
+.palace-btn-gradient {
+  background: linear-gradient(110deg, #0757d9 0%, #078bff 48%, #00d4ff 100%);
+  background-size: 200% 200%;
+  animation: palace-btn-flow 6s ease infinite;
+}
+
+.palace-shake {
+  animation: palace-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
 .cablenet-card-enter {
-  animation: cablenet-card-enter 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cablenet-card-enter 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .cablenet-page-enter {
-  animation: cablenet-page-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cablenet-page-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .cablenet-modal-enter {
-  animation: cablenet-modal-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cablenet-modal-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .cablenet-toast-enter {
-  animation: cablenet-toast-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cablenet-toast-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .palace-auth-gradient,
   .cablenet-auth-gradient,
+  .palace-orb-royal,
+  .palace-orb-cyan,
   .cablenet-orb-blue,
   .cablenet-orb-emerald,
+  .palace-net-line,
   .cablenet-net-line,
+  .palace-net-node,
   .cablenet-net-node,
+  .palace-logo-sweep,
+  .palace-logo-float,
+  .palace-btn-gradient,
+  .palace-shake,
   .cablenet-card-enter,
   .cablenet-page-enter,
   .cablenet-modal-enter,

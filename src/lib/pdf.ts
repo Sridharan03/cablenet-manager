@@ -24,12 +24,12 @@ export function generateReceiptPdf(payment: PaymentRecord): void {
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
 
   doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
-  doc.text('CABLENET MANAGER', 40, 48);
+  doc.setTextColor(6, 19, 47);
+  doc.text('PALACE CABLE', 40, 48);
 
   doc.setFontSize(10);
   doc.setTextColor(71, 85, 105);
-  doc.text('Cable TV & Internet Broadband Payment Receipt', 40, 66);
+  doc.text('Cable TV & Wi-Fi Broadband Payment Receipt', 40, 66);
   doc.text('Support WhatsApp: 8907358175', 40, 80);
 
   doc.setDrawColor(226, 232, 240);
@@ -69,7 +69,7 @@ export function generateReceiptPdf(payment: PaymentRecord): void {
     head: [['Service', 'Previous Due', 'Amount Paid', 'Remaining Due']],
     body: rows,
     theme: 'grid',
-    headStyles: { fillColor: [30, 41, 59], textColor: 255 },
+    headStyles: { fillColor: [6, 19, 47], textColor: 255 },
     styles: { fontSize: 10, cellPadding: 8 },
   });
 
@@ -88,7 +88,7 @@ export function generateReceiptPdf(payment: PaymentRecord): void {
 export function generateCustomersPdf(customers: CustomerRecord[]): void {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   doc.setFontSize(15);
-  doc.text('Cablenet Manager - Customer Directory', 40, 40);
+  doc.text('Palace Cable - Customer Directory', 40, 40);
   doc.setFontSize(9);
   doc.text(`Generated: ${formatDateDisplay(getTodayISTClient())} | Total Customers: ${customers.length}`, 40, 56);
 
@@ -113,10 +113,10 @@ export function generateCustomersPdf(customers: CustomerRecord[]): void {
       ];
     }),
     styles: { fontSize: 8, cellPadding: 5 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [6, 19, 47] },
   });
 
-  doc.save(`Cablenet-Customers-${getTodayISTClient()}.pdf`);
+  doc.save(`Palace-Cable-Customers-${getTodayISTClient()}.pdf`);
 }
 
 export function generateServiceDuesPdf(
@@ -127,7 +127,7 @@ export function generateServiceDuesPdf(
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const title = service === 'CABLE' ? 'Cable TV Billing & Pending Dues Report' : 'Internet Broadband Billing & Pending Dues Report';
   doc.setFontSize(15);
-  doc.text(`Cablenet Manager - ${title}`, 40, 40);
+  doc.text(`Palace Cable - ${title}`, 40, 40);
   doc.setFontSize(9);
   doc.text(`Generated: ${formatDateDisplay(getTodayISTClient())}`, 40, 56);
 
@@ -159,7 +159,7 @@ export function generateServiceDuesPdf(
       ];
     }),
     styles: { fontSize: 8, cellPadding: 5 },
-    headStyles: { fillColor: service === 'CABLE' ? [37, 99, 235] : [22, 163, 74] },
+    headStyles: { fillColor: service === 'CABLE' ? [7, 87, 217] : [22, 163, 74] },
   });
 
   const serviceBills = bills.filter((b) => b.serviceType === service && b.balanceAmount > 0);
@@ -181,11 +181,11 @@ export function generateServiceDuesPdf(
         b.status,
       ]),
       styles: { fontSize: 8, cellPadding: 4 },
-      headStyles: { fillColor: [51, 65, 85] },
+      headStyles: { fillColor: [6, 19, 47] },
     });
   }
 
-  doc.save(`Cablenet-${service}-Dues-${getTodayISTClient()}.pdf`);
+  doc.save(`Palace-Cable-${service}-Dues-${getTodayISTClient()}.pdf`);
 }
 
 export function generateCollectionsPdf(
@@ -196,7 +196,7 @@ export function generateCollectionsPdf(
 ): void {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   doc.setFontSize(15);
-  doc.text(`Cablenet Manager - ${mode === 'DAILY' ? 'Daily' : 'Monthly'} Collections Report (${label})`, 40, 40);
+  doc.text(`Palace Cable - ${mode === 'DAILY' ? 'Daily' : 'Monthly'} Collections Report (${label})`, 40, 40);
 
   const approved = payments.filter((p) => p.approvalStatus === 'APPROVED');
   const totalCash = approved.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.totalAmount, 0);
@@ -264,7 +264,7 @@ export function generateCollectionsPdf(
       head: [['Date', 'Payments', 'Cable TV', 'Internet', 'Cash', 'UPI', 'Day Total', 'Handovers']],
       body: daySummaryRows,
       styles: { fontSize: 8.5, cellPadding: 5 },
-      headStyles: { fillColor: [30, 41, 59] },
+      headStyles: { fillColor: [6, 19, 47] },
     });
 
     // Date-by-date collections lists below summary
@@ -304,11 +304,11 @@ export function generateCollectionsPdf(
           p.enteredByName,
         ]),
         styles: { fontSize: 8, cellPadding: 4 },
-        headStyles: { fillColor: [51, 65, 85] },
+        headStyles: { fillColor: [7, 87, 217] },
       });
     }
 
-    doc.save(`Cablenet-Monthly-Collections-${label}.pdf`);
+    doc.save(`Palace-Cable-Monthly-Collections-${label}.pdf`);
     return;
   }
 
@@ -328,7 +328,7 @@ export function generateCollectionsPdf(
       p.enteredByName,
     ]),
     styles: { fontSize: 8, cellPadding: 5 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [6, 19, 47] },
   });
 
   if (handovers.length > 0) {
@@ -349,17 +349,17 @@ export function generateCollectionsPdf(
         h.notes || '-',
       ]),
       styles: { fontSize: 8, cellPadding: 4 },
-      headStyles: { fillColor: [51, 65, 85] },
+      headStyles: { fillColor: [7, 87, 217] },
     });
   }
 
-  doc.save(`Cablenet-${mode}-Collections-${label}.pdf`);
+  doc.save(`Palace-Cable-${mode}-Collections-${label}.pdf`);
 }
 
 export function generatePaymentHistoryPdf(payments: PaymentRecord[]): void {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   doc.setFontSize(15);
-  doc.text('Cablenet Manager - Payment History Report', 40, 40);
+  doc.text('Palace Cable - Payment History Report', 40, 40);
   doc.setFontSize(9);
   doc.text(`Generated: ${formatDateDisplay(getTodayISTClient())} | Records: ${payments.length}`, 40, 56);
 
@@ -379,10 +379,10 @@ export function generatePaymentHistoryPdf(payments: PaymentRecord[]): void {
       p.approvalStatus,
     ]),
     styles: { fontSize: 8, cellPadding: 5 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [6, 19, 47] },
   });
 
-  doc.save(`Cablenet-Payment-History-${getTodayISTClient()}.pdf`);
+  doc.save(`Palace-Cable-Payment-History-${getTodayISTClient()}.pdf`);
 }
 
 export function generateCustomerStatementPdf(detail: {
@@ -410,7 +410,8 @@ export function generateCustomerStatementPdf(detail: {
 }): void {
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   doc.setFontSize(16);
-  doc.text('CABLENET MANAGER - ACCOUNT STATEMENT', 40, 44);
+  doc.setTextColor(6, 19, 47);
+  doc.text('PALACE CABLE - ACCOUNT STATEMENT', 40, 44);
   doc.setFontSize(10);
   doc.text(`Customer: ${detail.name} (${detail.customerCode})`, 40, 66);
   doc.text(`Mobile: ${detail.mobile || '-'}   Area: ${detail.area || '-'}`, 40, 82);
@@ -445,7 +446,7 @@ export function generateCustomerStatementPdf(detail: {
       b.status,
     ]),
     styles: { fontSize: 8.5, cellPadding: 5 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [6, 19, 47] },
   });
 
   const nextY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 60) + 24;
@@ -464,7 +465,7 @@ export function generateCustomerStatementPdf(detail: {
       p.approvalStatus,
     ]),
     styles: { fontSize: 8.5, cellPadding: 5 },
-    headStyles: { fillColor: [37, 99, 235] },
+    headStyles: { fillColor: [7, 87, 217] },
   });
 
   doc.save(`Statement-${detail.customerCode}-${getTodayISTClient()}.pdf`);

@@ -164,7 +164,7 @@ export function CustomerDetailModal({
     const monthLabel = getCurrentMonthISTClient();
 
     const lines: string[] = [
-      'CableNet Manager - Monthly Bill',
+      'Palace Cable - Monthly Bill',
       `Date: ${todayFormatted} | Billing Month: ${monthLabel}`,
       `Customer: ${customer.name} (${customer.customerCode})`,
     ];
@@ -194,7 +194,7 @@ export function CustomerDetailModal({
 
     lines.push(`Total Pending Amount: ${formatINR(totalPending)}`);
     lines.push('Payment Mode: Cash / UPI (Balaji or Nitheesh)');
-    lines.push('Thank you for choosing CableNet!');
+    lines.push('Thank you for choosing Palace Cable!');
     return lines.join('\n');
   };
 
@@ -260,7 +260,7 @@ export function CustomerDetailModal({
       fillWhatsappTemplate(tpl.body, {
         name: data.name,
         code: data.customerCode,
-        service: serviceLabel || 'Cablenet',
+        service: serviceLabel || 'Palace Cable',
         pending: totalPending,
         amount: latestApproved?.totalAmount ?? totalPending,
         receipt: latestApproved?.receiptNumber ?? '—',
@@ -324,15 +324,15 @@ export function CustomerDetailModal({
       role="dialog"
       aria-modal="true"
       aria-label="Customer Profile"
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden cablenet-modal-enter"
+        className="w-full max-w-4xl max-h-[92dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden cablenet-modal-enter"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Profile Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50/60 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="shrink-0 px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50/60 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base sm:text-lg font-display font-bold text-slate-900 truncate">
@@ -429,7 +429,7 @@ export function CustomerDetailModal({
           </div>
         </div>
 
-        <div className="p-4 sm:p-6 max-h-[82vh] overflow-y-auto space-y-5">
+        <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto space-y-5">
           {error && (
             <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800">
               {error}

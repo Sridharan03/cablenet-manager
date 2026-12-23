@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   Banknote,
   Calendar,
+  CalendarCheck,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   IndianRupee,
   Loader2,
@@ -53,6 +55,9 @@ import { DeleteHandoverModal, type DeleteHandoverTarget } from '../modals/Delete
 import { ServiceStatusLabelView } from '../StatusText.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { useToast } from '../ui/ToastProvider.tsx';
+import { WorkerEntriesView } from './WorkerEntriesView.tsx';
+
+export type TodayCollectionSection = 'collection' | 'entries';
 
 interface WorkerTodayCollectionViewProps {
   user: AuthUser;
@@ -60,6 +65,10 @@ interface WorkerTodayCollectionViewProps {
   payments: PaymentRecord[];
   offlineQueue: OfflineQueuedPayment[];
   isOnline: boolean;
+  syncingOffline?: boolean;
+  initialSection?: TodayCollectionSection;
+  onSectionConsumed?: () => void;
+  onSyncOffline?: () => void;
   onQueuedOffline: (queue: OfflineQueuedPayment[]) => void;
   onSavedOnline: () => Promise<void> | void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -126,6 +135,10 @@ export function WorkerTodayCollectionView({
   payments,
   offlineQueue,
   isOnline,
+  syncingOffline = false,
+  initialSection,
+  onSectionConsumed,
+  onSyncOffline,
   onQueuedOffline,
   onSavedOnline,
   onDirtyChange,
@@ -133,10 +146,20 @@ export function WorkerTodayCollectionView({
   const { showToast } = useToast();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [activeSection, setActiveSection] = useState<TodayCollectionSection>(
+    initialSection ?? 'collection',
+  );
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayISTClient());
   const [summaryData, setSummaryData] = useState<TodayCollectionResponse | null>(null);
   const [loadingSummary, setLoadingSummary] = useState<boolean>(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+      onSectionConsumed?.();
+    }
+  }, [initialSection, onSectionConsumed]);
 
   // One-by-one quick entry state
   const [search, setSearch] = useState('');
@@ -699,38 +722,56 @@ export function WorkerTodayCollectionView({
         ? `Submit Today's Total Collection to Owner (${unsubmittedCount} new · ${formatINR(unsubmittedTotal)})`
         : `Submit Today's Total Collection to Owner (${formatINR(unsubmittedTotal)})`;
 
+  const pendingEntriesBadgeCount = useMemo(
+    () =>
+      payments.filter(
+        (p) =>
+          p.approvalStatus === 'PENDING_APPROVAL' ||
+          p.approvalStatus === 'CORRECTION_REQUESTED',
+      ).length + offlineQueue.length,
+    [payments, offlineQueue.length],
+  );
+
+  const handleRefreshSection = async () => {
+    await Promise.all([loadSummary(), Promise.resolve(onSavedOnline())]);
+  };
+
   return (
     <div className="max-w-5xl mx-auto space-y-5">
       {/* Slim Top Toolbar (Date + Refresh) */}
       <section className="rounded-2xl bg-gradient-to-r from-[#eef6ff] via-[#f6faff] to-[#eef6ff] border border-blue-200/80 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div>
           <h2 className="text-base sm:text-lg font-display font-extrabold text-[#0b234d] tracking-tight">
-            Today&apos;s Collection
+            {activeSection === 'collection' ? "Today's Collection" : 'Pending Entries'}
           </h2>
           <p className="text-xs text-[#2c4a7c] mt-0.5">
-            Add customers one by one below — the Daily Collection Approval card updates live as you add.
+            {activeSection === 'collection'
+              ? 'Add customers one by one below — the Daily Collection Approval card updates live as you add.'
+              : 'Track unsubmitted entries, batches awaiting Owner approval, corrections, and history.'}
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <label className="inline-flex items-center gap-1.5 bg-white border border-blue-200 rounded-xl px-3 py-2 text-xs text-[#0b234d] shadow-xs">
-            <Calendar className="w-3.5 h-3.5 text-[#0d6efd]" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setActualCashTouched(false);
-                setSubmittedBanner(null);
-                setSubmitError(null);
-              }}
-              aria-label="Collection date"
-              className="bg-transparent text-[#0b234d] text-xs font-semibold focus:outline-none"
-            />
-          </label>
+          {activeSection === 'collection' && (
+            <label className="inline-flex items-center gap-1.5 bg-white border border-blue-200 rounded-xl px-3 py-2 text-xs text-[#0b234d] shadow-xs">
+              <Calendar className="w-3.5 h-3.5 text-[#0d6efd]" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => {
+                  setSelectedDate(e.target.value);
+                  setActualCashTouched(false);
+                  setSubmittedBanner(null);
+                  setSubmitError(null);
+                }}
+                aria-label="Collection date"
+                className="bg-transparent text-[#0b234d] text-xs font-semibold focus:outline-none"
+              />
+            </label>
+          )}
           <button
             type="button"
-            onClick={loadSummary}
+            onClick={handleRefreshSection}
             disabled={loadingSummary}
             aria-label="Refresh today's collection"
             className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-xs font-semibold text-[#0b234d] shadow-xs disabled:opacity-60"
@@ -740,6 +781,78 @@ export function WorkerTodayCollectionView({
           </button>
         </div>
       </section>
+
+      {/* Switch Bar: Today's Collection | Pending Entries */}
+      <div
+        role="tablist"
+        aria-label="Collection sections"
+        className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-white border border-slate-200/90 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'collection'}
+          onClick={() => setActiveSection('collection')}
+          className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+            activeSection === 'collection'
+              ? 'bg-[#091836] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <CalendarCheck className="w-4 h-4 shrink-0" />
+          <span className="truncate">Today&apos;s Collection</span>
+          {(summaryData?.paymentCount ?? 0) + offlineForDate.length > 0 && (
+            <span
+              className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                activeSection === 'collection'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-blue-50 text-blue-700'
+              }`}
+            >
+              {(summaryData?.paymentCount ?? 0) + offlineForDate.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'entries'}
+          onClick={() => setActiveSection('entries')}
+          className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+            activeSection === 'entries'
+              ? 'bg-[#091836] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <Clock className="w-4 h-4 shrink-0" />
+          <span className="truncate">Pending Entries</span>
+          {pendingEntriesBadgeCount > 0 && (
+            <span
+              className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                activeSection === 'entries'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {pendingEntriesBadgeCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeSection === 'entries' ? (
+        <WorkerEntriesView
+          payments={payments}
+          offlineQueue={offlineQueue}
+          isOnline={isOnline}
+          syncingOffline={syncingOffline}
+          loading={loadingSummary && payments.length === 0}
+          onSyncOffline={onSyncOffline ?? (() => undefined)}
+          onRefresh={handleRefreshSection}
+        />
+      ) : (
+        <>
 
       {!isOnline && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
@@ -1534,6 +1647,8 @@ export function WorkerTodayCollectionView({
             </div>
           }
         />
+      )}
+        </>
       )}
 
       <ConfirmDialog

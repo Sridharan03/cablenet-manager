@@ -368,6 +368,206 @@ router.put('/whatsapp/templates/:key', requireAuth, requireOwner, async (req: Au
   }
 });
 
+// --- EDITABLE BUSINESS WHATSAPP NUMBER ---
+
+const WHATSAPP_NUMBER_SETTING_KEY = 'business_whatsapp_number';
+const DEFAULT_BUSINESS_WHATSAPP = '8907358175';
+
+router.get('/whatsapp/settings', requireAuth, async (_req, res) => {
+  try {
+    const prisma = getPrisma();
+    const setting = await prisma.appSetting.findUnique({
+      where: { key: WHATSAPP_NUMBER_SETTING_KEY },
+    });
+    res.json({
+      businessWhatsappNumber: setting?.value || DEFAULT_BUSINESS_WHATSAPP,
+      updatedAt: setting?.updatedAt ?? null,
+    });
+  } catch (err) {
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
+router.put('/whatsapp/settings', requireAuth, requireOwner, async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    businessWhatsappNumber: z
+      .string()
+      .trim()
+      .transform((val) => val.replace(/\D/g, ''))
+      .transform((val) => (val.length === 12 && val.startsWith('91') ? val.slice(2) : val))
+      .refine((val) => /^\d{10}$/.test(val), 'Enter a valid 10-digit Indian WhatsApp number.'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid WhatsApp number.' });
+    return;
+  }
+
+  try {
+    const prisma = getPrisma();
+    const saved = await prisma.appSetting.upsert({
+      where: { key: WHATSAPP_NUMBER_SETTING_KEY },
+      update: { value: parsed.data.businessWhatsappNumber },
+      create: { key: WHATSAPP_NUMBER_SETTING_KEY, value: parsed.data.businessWhatsappNumber },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.authUser!.id,
+        action: 'WHATSAPP_NUMBER_UPDATED',
+        entityType: 'AppSetting',
+        entityId: WHATSAPP_NUMBER_SETTING_KEY,
+        summary: `${req.authUser!.name} updated business WhatsApp number to ${saved.value}.`,
+      },
+    });
+    res.json({
+      businessWhatsappNumber: saved.value,
+      updatedAt: saved.updatedAt,
+    });
+  } catch (err) {
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
+// --- WHATSAPP REMINDER QUEUE TRACKING ---
+
+router.get('/whatsapp/reminders', requireAuth, async (_req, res) => {
+  try {
+    const prisma = getPrisma();
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        entityType: 'Customer',
+        action: { in: ['WHATSAPP_REMINDER_SENT', 'WHATSAPP_REMINDER_CLEARED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 1500,
+      include: { actor: { select: { name: true } } },
+    });
+
+    const latestByKey = new Map<
+      string,
+      {
+        customerId: string;
+        serviceType: 'CABLE' | 'INTERNET' | 'BOTH';
+        remindedAt: string;
+        remindedByName: string;
+        amount?: number | null;
+      }
+    >();
+    const clearedKeys = new Set<string>();
+
+    for (const log of logs) {
+      const details = (log.details as Record<string, unknown> | null) ?? null;
+      const serviceRaw = String(details?.serviceType || 'BOTH').toUpperCase();
+      const serviceType: 'CABLE' | 'INTERNET' | 'BOTH' =
+        serviceRaw === 'CABLE' || serviceRaw === 'INTERNET' ? serviceRaw : 'BOTH';
+      const mapKey = `${log.entityId}:${serviceType}`;
+      if (latestByKey.has(mapKey) || clearedKeys.has(mapKey)) continue;
+
+      if (log.action === 'WHATSAPP_REMINDER_CLEARED') {
+        clearedKeys.add(mapKey);
+        continue;
+      }
+
+      latestByKey.set(mapKey, {
+        customerId: log.entityId,
+        serviceType,
+        remindedAt: log.createdAt.toISOString(),
+        remindedByName: log.actor?.name ?? 'Staff',
+        amount: typeof details?.amount === 'number' ? details.amount : null,
+      });
+    }
+
+    res.json({ reminders: Array.from(latestByKey.values()) });
+  } catch (err) {
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
+router.post('/whatsapp/reminders', requireAuth, async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    customerId: z.string().min(1),
+    serviceType: z.enum(['CABLE', 'INTERNET', 'BOTH']).default('BOTH'),
+    amount: z.number().min(0).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reminder payload.' });
+    return;
+  }
+
+  try {
+    const prisma = getPrisma();
+    const customer = await prisma.customer.findUnique({
+      where: { id: parsed.data.customerId },
+      select: { id: true, name: true, customerCode: true },
+    });
+    if (!customer) {
+      res.status(404).json({ error: 'Customer not found.' });
+      return;
+    }
+
+    const log = await prisma.auditLog.create({
+      data: {
+        actorId: req.authUser!.id,
+        action: 'WHATSAPP_REMINDER_SENT',
+        entityType: 'Customer',
+        entityId: customer.id,
+        summary: `${req.authUser!.name} marked ${customer.name} (${customer.customerCode}) reminded on WhatsApp (${parsed.data.serviceType}).`,
+        details: {
+          serviceType: parsed.data.serviceType,
+          amount: parsed.data.amount ?? null,
+        },
+      },
+    });
+
+    res.status(201).json({
+      reminder: {
+        customerId: customer.id,
+        serviceType: parsed.data.serviceType,
+        remindedAt: log.createdAt.toISOString(),
+        remindedByName: req.authUser!.name,
+        amount: parsed.data.amount ?? null,
+      },
+    });
+  } catch (err) {
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
+router.delete('/whatsapp/reminders/:customerId', requireAuth, async (req: AuthedRequest, res) => {
+  const customerId = String(req.params.customerId || '').trim();
+  const serviceParam = String(req.query.serviceType || 'BOTH').toUpperCase();
+  const serviceType: 'CABLE' | 'INTERNET' | 'BOTH' =
+    serviceParam === 'CABLE' || serviceParam === 'INTERNET' ? serviceParam : 'BOTH';
+
+  if (!customerId) {
+    res.status(400).json({ error: 'Customer ID is required.' });
+    return;
+  }
+
+  try {
+    const prisma = getPrisma();
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.authUser!.id,
+        action: 'WHATSAPP_REMINDER_CLEARED',
+        entityType: 'Customer',
+        entityId: customerId,
+        summary: `${req.authUser!.name} cleared WhatsApp reminded status (${serviceType}).`,
+        details: { serviceType },
+      },
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    const classified = classifyPrismaError(err);
+    res.status(classified.status).json({ error: classified.message, code: classified.code });
+  }
+});
+
 // --- OWNER-ONLY DATABASE MONITORING & BACKUP / RESTORE ---
 
 async function buildSnapshotData(prisma: ReturnType<typeof getPrisma>) {

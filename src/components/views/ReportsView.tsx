@@ -21,6 +21,7 @@ import type {
   MonthlyBillRecord,
   PaymentRecord,
 } from '../../lib/types.ts';
+import { CollectionTrendCharts } from '../reports/CollectionTrendCharts.tsx';
 import { ApprovalStatusLabelView } from '../StatusText.tsx';
 import { useToast } from '../ui/ToastProvider.tsx';
 
@@ -403,6 +404,15 @@ export function ReportsView({
           {error}
         </div>
       )}
+
+      {/* Visual Collection Analytics & Monthly Trends */}
+      <CollectionTrendCharts
+        summaries={summaries}
+        bills={bills}
+        payments={payments}
+        selectedMonth={monthlyMonth}
+        showAllMonths={showAllMonths}
+      />
 
       {/* Day-by-Day Stored Report & Monthly Date-Grouped View */}
       <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.04)]">

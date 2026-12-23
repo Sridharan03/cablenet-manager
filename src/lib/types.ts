@@ -576,3 +576,11 @@ export interface SystemStatusResponse {
     createdAt: string;
   }>;
 }
+
+export interface WhatsappReminderRecord {
+  customerId: string;
+  serviceType: 'CABLE' | 'INTERNET' | 'BOTH';
+  remindedAt: string;
+  remindedByName: string;
+  amount?: number | null;
+}

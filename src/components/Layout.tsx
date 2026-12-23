@@ -6,7 +6,6 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
-  Clock,
   FileText,
   HandCoins,
   IndianRupee,
@@ -23,6 +22,7 @@ import {
 } from 'lucide-react';
 import { formatDateLong, formatINR } from '../lib/format.ts';
 import type { AuthUser, DailyHandoverRecord } from '../lib/types.ts';
+import { PalaceCableLogo } from './PalaceCableLogo.tsx';
 
 export type NavTab =
   | 'dashboard'
@@ -51,7 +51,7 @@ export const OWNER_NAV_ITEMS: NavItem[] = [
   { id: 'customers', label: 'All Customers', shortLabel: 'Customers', icon: Users },
   { id: 'pending', label: 'Pending Customers', shortLabel: 'Pending', icon: AlertCircle },
   { id: 'cable', label: 'Cable TV', shortLabel: 'Cable TV', icon: Tv },
-  { id: 'internet', label: 'Internet Broadband', shortLabel: 'Internet', icon: Wifi },
+  { id: 'internet', label: 'Internet', shortLabel: 'Internet', icon: Wifi },
   { id: 'payments', label: 'Payments', shortLabel: 'Payments', icon: IndianRupee },
   { id: 'approvals', label: 'Approvals', shortLabel: 'Approvals', icon: CheckSquare },
   { id: 'reports', label: 'Reports', shortLabel: 'Reports', icon: FileText },
@@ -63,7 +63,6 @@ export const WORKER_NAV_ITEMS: NavItem[] = [
   { id: 'today', label: "Today's Collection", shortLabel: "Today's", icon: CalendarCheck },
   { id: 'customers', label: 'All Customers', shortLabel: 'Customers', icon: Users },
   { id: 'pending', label: 'Pending Customers', shortLabel: 'Pending', icon: AlertCircle },
-  { id: 'entries', label: 'Pending Entries', shortLabel: 'Entries', icon: Clock },
   { id: 'handover', label: 'Daily Handover', shortLabel: 'Handover', icon: HandCoins },
 ];
 
@@ -111,40 +110,50 @@ export function Layout({
   const isWorker = user.role === 'WORKER';
   const navItems = isWorker ? WORKER_NAV_ITEMS : OWNER_NAV_ITEMS;
   const activeItem = navItems.find((n) => n.id === activeTab) ?? navItems[0];
-  const mobilePrimary = navItems.slice(0, 4);
-  const mobileMore = navItems.slice(4);
+  const mobilePrimary = navItems.length <= 5 ? navItems : navItems.slice(0, 4);
+  const mobileMore = navItems.length <= 5 ? [] : navItems.slice(4);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
       {/* Desktop Deep Navy Collapsible Sidebar */}
       <aside
         aria-label="Primary Navigation"
-        className={`hidden lg:flex flex-col bg-[#091836] text-slate-200 border-r border-[#12274f] shadow-[2px_0_12px_rgba(5,11,26,0.12)] shrink-0 transition-[width] duration-150 ${
-          collapsed ? 'w-[74px]' : 'w-[252px]'
+        className={`hidden lg:flex flex-col bg-[#06132F] text-slate-200 border-r border-[#0757D9]/25 shadow-[2px_0_16px_rgba(6,19,47,0.2)] shrink-0 transition-[width] duration-150 ${
+          collapsed ? 'w-[76px]' : 'w-[254px]'
         }`}
       >
-        <div className="h-16 px-4 border-b border-white/10 flex items-center justify-between gap-2">
-          {!collapsed && (
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center gap-0.5 shrink-0">
-                <Tv className="w-3.5 h-3.5 text-blue-400" />
-                <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-              </div>
+        <div
+          className={`h-16 border-b border-white/10 flex items-center gap-2 ${
+            collapsed ? 'px-2 justify-center flex-col h-auto py-3 gap-2' : 'px-3.5 justify-between'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelectTab('dashboard')}
+            title="Go to Dashboard"
+            aria-label="Palace Cable — Go to Dashboard"
+            className="flex items-center gap-2.5 min-w-0 rounded-xl p-1 hover:bg-white/5 transition-colors text-left"
+          >
+            <PalaceCableLogo
+              size={collapsed ? 'mark' : 'sidebar'}
+              surface="dark"
+            />
+            {!collapsed && (
               <div className="min-w-0">
                 <span className="font-display font-bold text-white text-sm tracking-tight whitespace-nowrap truncate block">
-                  CableNet Manager
+                  Palace Cable
                 </span>
-                <span className="text-[11px] font-medium text-slate-400 block">
+                <span className="text-[11px] font-medium text-[#7ddfff] block">
                   {user.role === 'OWNER' ? 'Owner Console' : 'Worker App'}
                 </span>
               </div>
-            </div>
-          )}
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-colors shrink-0"
+            className="p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-[#00D4FF] transition-colors shrink-0"
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
@@ -156,13 +165,14 @@ export function Layout({
             const isActive = activeTab === item.id;
             const activeColors =
               item.id === 'cable'
-                ? 'bg-blue-600 text-white shadow-[0_2px_10px_rgba(37,99,235,0.35)] border border-blue-500/60'
+                ? 'bg-[#0757D9] text-white shadow-[0_2px_12px_rgba(7,87,217,0.45)] border border-[#078BFF]/60'
                 : item.id === 'internet'
                   ? 'bg-emerald-600 text-white shadow-[0_2px_10px_rgba(5,150,105,0.35)] border border-emerald-500/60'
-                  : 'bg-white text-slate-950 shadow-sm border border-white';
+                  : 'bg-gradient-to-r from-[#0757D9] to-[#078BFF] text-white shadow-[0_2px_12px_rgba(7,139,255,0.35)] border border-[#00D4FF]/40';
 
             const showBadge =
-              (item.id === 'approvals' || item.id === 'entries') && pendingApprovalCount > 0;
+              (item.id === 'approvals' || (isWorker && item.id === 'today')) &&
+              pendingApprovalCount > 0;
 
             return (
               <button
@@ -228,33 +238,42 @@ export function Layout({
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0">
         {/* Clean Top Bar (Compact 56px mobile height) */}
-        <header className="h-14 lg:h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden h-8 w-8 rounded-lg bg-[#091836] flex items-center justify-center gap-0.5 shrink-0">
-              <Tv className="w-3 h-3 text-blue-400" />
-              <Wifi className="w-3 h-3 text-emerald-400" />
-            </div>
-            <h1 className="text-base sm:text-lg font-display font-semibold text-slate-900 truncate">
+        <header className="h-14 lg:h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/90 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectTab('dashboard')}
+              title="Go to Dashboard"
+              aria-label="Palace Cable — Go to Dashboard"
+              className="inline-flex items-center gap-2 rounded-xl pr-1.5 py-0.5 hover:bg-slate-100/80 transition-colors shrink-0"
+            >
+              <PalaceCableLogo size="header" surface="light" />
+              <span className="hidden sm:inline font-display text-xs font-bold tracking-tight text-[#06132F] whitespace-nowrap">
+                Palace Cable
+              </span>
+            </button>
+            <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-slate-200 shrink-0" />
+            <h1 className="text-sm sm:text-lg font-display font-semibold text-[#06132F] truncate">
               {activeItem.label}
             </h1>
             {!isOnline && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 whitespace-nowrap shrink-0">
                 <WifiOff className="w-3.5 h-3.5 text-amber-700" />
                 Offline{offlineQueueCount > 0 ? ` (${offlineQueueCount})` : ''}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {onOpenAssistant && (
               <button
                 type="button"
                 onClick={onOpenAssistant}
                 aria-label="Open AI Assistant"
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#091836] to-[#0d6efd] text-white text-xs font-bold shadow-xs hover:brightness-110 transition-all whitespace-nowrap shrink-0"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-gradient-to-r from-[#06132F] via-[#0757D9] to-[#078BFF] text-white text-xs font-bold shadow-xs hover:brightness-110 transition-all whitespace-nowrap shrink-0"
               >
-                <Sparkles className="w-3.5 h-3.5 text-sky-200 shrink-0" />
-                <span className="hidden xs:inline sm:inline">AI Assistant</span>
+                <Sparkles className="w-3.5 h-3.5 text-[#7ddfff] shrink-0" />
+                <span className="hidden sm:inline">AI Assistant</span>
               </button>
             )}
             {user.role === 'OWNER' && (
@@ -353,7 +372,7 @@ export function Layout({
         {mobilePrimary.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
-          const showDotCount = isWorker && item.id === 'entries' && pendingApprovalCount > 0;
+          const showDotCount = isWorker && item.id === 'today' && pendingApprovalCount > 0;
           return (
             <button
               key={item.id}
@@ -417,7 +436,8 @@ export function Layout({
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
                 const showBadge =
-                  (item.id === 'approvals' || item.id === 'entries') && pendingApprovalCount > 0;
+                  (item.id === 'approvals' || (isWorker && item.id === 'today')) &&
+                  pendingApprovalCount > 0;
                 return (
                   <button
                     key={item.id}

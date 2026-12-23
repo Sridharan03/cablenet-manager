@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AIAssistantDrawer } from './components/AIAssistantDrawer.tsx';
 import { AuthView } from './components/AuthView.tsx';
 import { Layout, type NavTab } from './components/Layout.tsx';
+import { PalaceCableLogo } from './components/PalaceCableLogo.tsx';
 import { CustomerDetailModal } from './components/modals/CustomerDetailModal.tsx';
 import { CustomerFormModal } from './components/modals/CustomerFormModal.tsx';
 import { PaymentFormModal } from './components/modals/PaymentFormModal.tsx';
@@ -20,8 +21,9 @@ import { WorkerCustomersView } from './components/worker/WorkerCustomersView.tsx
 import { WorkerEntriesView } from './components/worker/WorkerEntriesView.tsx';
 import { WorkerHandoverView } from './components/worker/WorkerHandoverView.tsx';
 import { WorkerHomeView, type WorkerCustomerMode } from './components/worker/WorkerHomeView.tsx';
-import { WorkerTodayCollectionView } from './components/worker/WorkerTodayCollectionView.tsx';
+import { WorkerTodayCollectionView, type TodayCollectionSection } from './components/worker/WorkerTodayCollectionView.tsx';
 import { ApiError, apiRequest } from './lib/api.ts';
+import { setActiveBusinessWhatsappNumber } from './lib/format.ts';
 import { loadOfflineQueue, syncOfflineQueue } from './lib/offline-queue.ts';
 import type {
   AuthStatusResponse,
@@ -101,6 +103,7 @@ function CableNetApp() {
 
   // Modals & Shared Navigation Props
   const [workerCustomerMode, setWorkerCustomerMode] = useState<WorkerCustomerMode>('ALL');
+  const [workerTodaySection, setWorkerTodaySection] = useState<TodayCollectionSection | undefined>(undefined);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<CustomerRecord | null>(null);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -141,13 +144,14 @@ function CableNetApp() {
     setGlobalError(null);
     try {
       if (user.role === 'WORKER') {
-        const [dashRes, custRes, pendingRes, payRes, handRes, tplRes] = await Promise.all([
+        const [dashRes, custRes, pendingRes, payRes, handRes, tplRes, waSettingRes] = await Promise.all([
           apiRequest<DashboardResponse>('/api/customers/dashboard'),
           apiRequest<{ customers: CustomerRecord[] }>('/api/customers'),
           apiRequest<PendingCustomersResponse>('/api/customers/pending'),
           apiRequest<{ payments: PaymentRecord[] }>('/api/payments'),
           apiRequest<{ handovers: DailyHandoverRecord[] }>('/api/payments/handovers'),
           apiRequest<{ templates: WhatsappTemplateRecord[] }>('/api/whatsapp/templates'),
+          apiRequest<{ businessWhatsappNumber: string }>('/api/whatsapp/settings').catch(() => null),
         ]);
         setDashboard(dashRes);
         setCustomers(custRes.customers);
@@ -155,6 +159,9 @@ function CableNetApp() {
         setPayments(payRes.payments);
         setHandovers(handRes.handovers);
         setTemplates(tplRes.templates);
+        if (waSettingRes?.businessWhatsappNumber) {
+          setActiveBusinessWhatsappNumber(waSettingRes.businessWhatsappNumber);
+        }
         setBills([]);
         setClosings([]);
         setWorkers([]);
@@ -169,6 +176,7 @@ function CableNetApp() {
           handRes,
           closeRes,
           tplRes,
+          waSettingRes,
           userRes,
           impRes,
         ] = await Promise.all([
@@ -180,6 +188,7 @@ function CableNetApp() {
           apiRequest<{ handovers: DailyHandoverRecord[] }>('/api/payments/handovers'),
           apiRequest<{ closings: MonthlyClosingRecord[] }>('/api/bills/closings'),
           apiRequest<{ templates: WhatsappTemplateRecord[] }>('/api/whatsapp/templates'),
+          apiRequest<{ businessWhatsappNumber: string }>('/api/whatsapp/settings').catch(() => null),
           apiRequest<{ users: Array<{ id: string; name: string; username: string; role: string }> }>(
             '/api/auth/users',
           ),
@@ -196,6 +205,9 @@ function CableNetApp() {
         setHandovers(handRes.handovers);
         setClosings(closeRes.closings);
         setTemplates(tplRes.templates);
+        if (waSettingRes?.businessWhatsappNumber) {
+          setActiveBusinessWhatsappNumber(waSettingRes.businessWhatsappNumber);
+        }
         setWorkers(userRes.users);
         setImportStatus(impRes);
       }
@@ -292,6 +304,16 @@ function CableNetApp() {
 
   const navigateSafely = useCallback(
     (nextTab: NavTab) => {
+      if (user?.role === 'WORKER' && nextTab === 'entries') {
+        setWorkerTodaySection('entries');
+        if (activeTab === 'today') return;
+        if (unsavedWorkLabel) {
+          setPendingNavTab('today');
+          return;
+        }
+        setActiveTab('today');
+        return;
+      }
       if (nextTab === activeTab) return;
       if (unsavedWorkLabel) {
         setPendingNavTab(nextTab);
@@ -299,7 +321,7 @@ function CableNetApp() {
       }
       setActiveTab(nextTab);
     },
-    [activeTab, unsavedWorkLabel],
+    [activeTab, unsavedWorkLabel, user?.role],
   );
 
   const performLogout = async () => {
@@ -313,9 +335,12 @@ function CableNetApp() {
 
   if (checkingAuth && !authStatus) {
     return (
-      <div className="min-h-screen bg-[#091836] flex flex-col items-center justify-center gap-3 text-sm text-slate-300">
-        <div className="w-8 h-8 rounded-full border-2 border-blue-400 border-t-transparent animate-spin" />
-        <span>Connecting to CableNet Manager...</span>
+      <div className="min-h-screen bg-[#06132F] flex flex-col items-center justify-center gap-4 px-4 text-sm text-[#a6e6ff]">
+        <PalaceCableLogo size="form" surface="dark" />
+        <div className="flex items-center gap-2.5">
+          <div className="w-4 h-4 rounded-full border-2 border-[#00D4FF] border-t-transparent animate-spin" />
+          <span className="font-medium tracking-wide">Connecting to Palace Cable...</span>
+        </div>
       </div>
     );
   }
@@ -354,8 +379,9 @@ function CableNetApp() {
         ).length + offlineQueue.length;
 
   return (
-    <Layout
-      user={user}
+    <>
+      <Layout
+        user={user}
       activeTab={activeTab}
       pendingApprovalCount={pendingApprovalCount}
       pendingHandovers={pendingHandoversList}
@@ -412,6 +438,14 @@ function CableNetApp() {
                 if (tab === 'collect') {
                   setPaymentInitialCustomerId(undefined);
                 }
+                if (tab === 'entries') {
+                  setWorkerTodaySection('entries');
+                  setActiveTab('today');
+                  return;
+                }
+                if (tab === 'today') {
+                  setWorkerTodaySection('collection');
+                }
                 setActiveTab(tab);
               }}
             />
@@ -424,6 +458,10 @@ function CableNetApp() {
               payments={payments}
               offlineQueue={offlineQueue}
               isOnline={isOnline}
+              syncingOffline={syncingOffline}
+              initialSection={workerTodaySection}
+              onSectionConsumed={() => setWorkerTodaySection(undefined)}
+              onSyncOffline={handleSyncOfflineQueue}
               onQueuedOffline={(nextQueue) => setOfflineQueue(nextQueue)}
               onSavedOnline={loadOperationalData}
               onDirtyChange={(dirty) =>
@@ -474,6 +512,14 @@ function CableNetApp() {
               onSavedOnline={loadOperationalData}
               onNavigate={(tab) => {
                 setUnsavedWorkLabel(null);
+                if (tab === 'entries') {
+                  setWorkerTodaySection('entries');
+                  setActiveTab('today');
+                  return;
+                }
+                if (tab === 'today') {
+                  setWorkerTodaySection('collection');
+                }
                 setActiveTab(tab);
               }}
               onClearInitialCustomer={() => setPaymentInitialCustomerId(undefined)}
@@ -666,6 +712,8 @@ function CableNetApp() {
         </>
       )}
 
+      </Layout>
+
       {/* Owner-only Customer Edit / Create Modal */}
       {user.role === 'OWNER' && customerModalOpen && (
         <CustomerFormModal
@@ -822,6 +870,6 @@ function CableNetApp() {
           setStatusChangeTarget(target);
         }}
       />
-    </Layout>
+    </>
   );
 }

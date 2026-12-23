@@ -367,7 +367,7 @@ export function WorkerCustomersView({
                   ? (c.internet?.outstanding ?? 0)
                   : c.combinedOutstanding;
 
-            const waMsg = `Hello ${c.name} (${c.customerCode}), your current Cablenet pending balance is ${formatINR(
+            const waMsg = `Hello ${c.name} (${c.customerCode}), your current Palace Cable pending balance is ${formatINR(
               displayOutstanding,
             )}. Please contact us for assistance.`;
             const wa = buildWhatsappClickToChatUrl(c.mobile, waMsg);
